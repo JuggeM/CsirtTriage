@@ -35,6 +35,8 @@ public static class UacFindings
             if (m.Groups["b"].Success) last = Time(m.Groups["b"].Value);
         }
 
+        // Log lines and commands get a readable title; the original line is kept as the detail
+        var title = UacTitles.Title(p.Source, p.Text);
         return new Finding
         {
             Severity = p.Severity switch
@@ -49,7 +51,8 @@ public static class UacFindings
             LastUtc = last,
             Count = Math.Max(1, count),
             Source = p.Source,
-            Text = p.Text,
+            Text = title ?? p.Text,
+            Detail = title != null ? p.Text : "",
         };
     }
 

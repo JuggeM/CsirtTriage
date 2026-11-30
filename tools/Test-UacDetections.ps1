@@ -50,7 +50,7 @@ function Findings([string] $collection) {
     if (Test-Path $f) { @(Import-Csv $f -Encoding UTF8) } else { @() }
 }
 function Has([string] $collection, [string] $severity, [string] $source, [string] $pattern) {
-    $hit = @(Findings $collection | Where-Object { $_.Severity -eq $severity -and $_.Source -eq $source -and $_.Text -match $pattern })
+    $hit = @(Findings $collection | Where-Object { $_.Severity -eq $severity -and $_.Source -eq $source -and ($_.Text + ' ' + $_.Detail) -match $pattern })
     Check ($hit.Count -gt 0) "$collection $severity [$source] $pattern"
 }
 
