@@ -9,6 +9,8 @@
             spaces, commas or semicolons. Defanged values (hxxp, [.], [:]) are fixed automatically and the
             type is detected. Text after " #" is kept as a comment. Windows and Unix paths and executable names
             (evil.exe) are recognised; user names and other file names need a prefix: user:alice, file:x.sh.
+            Command-line switches (--fast, -enc) are kept as strings; any other text needs string: and takes the
+            rest of the line, spaces included (string:net group "domain admins"). Strings match as whole words.
             You can also drop .txt / .csv files (e.g. a MISP export) on the box. One list for the whole case,
             Linux and Windows collections alike.
         </TextBlock>

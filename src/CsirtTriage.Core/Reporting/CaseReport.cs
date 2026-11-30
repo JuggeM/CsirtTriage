@@ -503,6 +503,8 @@ namespace CsirtTriage.Core.Reporting
         /// "• " (findings by host, lateral movement, case IOCs, exfiltration). The
         /// exports show those lines as a list.
         /// </summary>
+        private const int MaxBlufLines = 6;
+
         public static string DraftBluf(CaseReportData data)
         {
             var inc = data.Findings.Where(f => f.Include).ToList();
@@ -532,14 +534,20 @@ namespace CsirtTriage.Core.Reporting
                 })
                 .GroupBy(x => (x.Top.Likelihood, Head: Headline(x.Top.Text, 110)))
                 .ToList();
-            foreach (var g in groups.Take(5))
+            // Every platform with findings gets its strongest line (Linux findings rarely have a
+            // second source on the host and would otherwise sink below Windows and M365), then
+            // the strongest of the rest, in the original order
+            var shown = groups.GroupBy(g => g.First().Top.Kind).Select(k => k.First())
+                .Concat(groups).Distinct().Take(MaxBlufLines).ToHashSet();
+            foreach (var g in groups.Where(shown.Contains))
             {
                 var what = Readable(g.Count() == 1 ? Shorten(SplitTitle(g.First().Top.Text).Title, 140) : g.Key.Head);
                 var since = g.Where(x => x.First.HasValue).Select(x => x.First!.Value).DefaultIfEmpty().Min();
                 lines.Add($"• {JoinAnd(g.Select(x => x.Host).ToList())}, {LikelihoodScale.Label(g.Key.Likelihood).ToLowerInvariant()}: {LowerFirst(what)}." +
                           (since != default ? $" First seen {since:yyyy-MM-dd HH:mm} UTC." : ""));
             }
-            if (groups.Count > 5) lines.Add($"• {groups.Skip(5).Sum(g => g.Count())} more host(s) have findings; see Key findings.");
+            if (groups.Count > shown.Count)
+                lines.Add($"• {JoinAnd(groups.Where(g => !shown.Contains(g)).SelectMany(g => g.Select(x => x.Host)).ToList())} also have findings; see Key findings.");
 
             if (data.Lateral.Count > 0)
             {

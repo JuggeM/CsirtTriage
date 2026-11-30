@@ -25,6 +25,8 @@ if (Test-Path $WorkFolder) {
 & (Join-Path $PSScriptRoot 'New-M365TestCase.ps1') -CaseFolder $WorkFolder | Out-Null
 Set-Content -Path $marker -Value 'created by Test-MixedCase.ps1'
 Copy-Item (Join-Path $PSScriptRoot 'example-iocs.txt') (Join-Path $WorkFolder 'iocs.txt') -Force
+# String IOCs: a command-line switch on Windows and Linux, and one that must not match (--transfer is not --transfers)
+Add-Content -Path (Join-Path $WorkFolder 'iocs.txt') -Value "--transfers  # rclone tuning`n--pool  # miner`n--transfer  # must not match"
 # An ORC collection the processing script hasn't handled yet
 New-Item -ItemType Directory -Force (Join-Path $WorkFolder 'Decompressed/ORC_WorkStation_WS99_20261103_080000/Windows') | Out-Null
 
@@ -69,6 +71,13 @@ Check ($multi -match 'corp\.example' -and $multi -match 'web01' -and $multi -mat
 foreach ($h in 'web01', 'db01', 'WS01', 'DC01', 'FS01', 'corp\.example') { Check ($summary -match "(?m)^\s+$h\s+\d+") "$h ranked in the case summary" }
 $caseFindings = @(Import-Csv (Join-Path $level2 'CaseFindings.csv') -Encoding UTF8)
 Check (@($caseFindings | Where-Object Source -eq 'EVTX').Count -gt 0 -and @($caseFindings | Where-Object Source -eq 'AUTH').Count -gt 0 -and @($caseFindings | Where-Object Source -like 'M365-*').Count -gt 0) 'CaseFindings.csv has Windows, Linux and M365 findings'
+
+Write-Host 'String IOCs'
+$wsHits = @(Import-Csv (Join-Path $level2 'WS01/IocHits.csv') -Encoding UTF8)
+$webHits = @(Get-ChildItem $level2 -Directory -Filter 'uac-web01*' | ForEach-Object { Import-Csv (Join-Path $_.FullName 'IocHits.csv') -Encoding UTF8 })
+Check (@($wsHits | Where-Object { $_.Ioc -eq '--transfers' }).Count -eq 1) 'string IOC --transfers found on WS01 (rclone command line)'
+Check (@($webHits | Where-Object { $_.Ioc -eq '--pool' }).Count -eq 1) 'string IOC --pool found on web01 (miner cron job)'
+Check (@($wsHits + $webHits | Where-Object { $_.Ioc -eq '--transfer' }).Count -eq 0) 'string IOC --transfer does not match --transfers'
 
 Write-Host 'Case tracker workbook'
 Add-Type -AssemblyName System.IO.Compression.FileSystem

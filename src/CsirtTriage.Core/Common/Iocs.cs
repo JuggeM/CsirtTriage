@@ -14,6 +14,7 @@ public sealed record Ioc(string Kind, string Value, string Comment)
         var v = Kind switch
         {
             "User" => "user:" + Value,
+            "String" when !CaseIocs.LooksLikeSwitch(Value) => "string:" + Value,
             "File" when !CaseIocs.LooksLikeFile(Value) => "file:" + Value,
             _ => Value,
         };
@@ -28,7 +29,9 @@ public sealed record Ioc(string Kind, string Value, string Comment)
 /// Input is forgiving: one or more IOCs per line, separated by whitespace,
 /// comma or semicolon; text after " #" is a comment for every IOC on that
 /// line. Defanged forms (hxxp, [.], (dot), [:], [@]) are re-fanged. Kinds
-/// that can't be told from the value need a prefix: user:alice, file:x.sh.
+/// that can't be told from the value need a prefix: user:alice, file:x.sh,
+/// string:any text (the rest of the line, spaces included). Command-line
+/// switches (--fast, -enc) are recognised as strings without a prefix.
 /// Absolute Unix and Windows paths and executable file names (evil.exe) are
 /// recognised without a prefix. A line that yields no IOC is reported as
 /// rejected; unrecognised tokens on a line that did yield one are ignored.
@@ -39,7 +42,7 @@ public static class CaseIocs
     public const string DiscoveredFileName = "iocs_discovered.txt";
 
     public static readonly string[] KindOrder =
-        { "IP", "CIDR", "Domain", "URL", "Email", "MD5", "SHA1", "SHA256", "File", "User" };
+        { "IP", "CIDR", "Domain", "URL", "Email", "MD5", "SHA1", "SHA256", "File", "User", "String" };
 
     private static readonly Regex Hex = new(@"^[0-9a-fA-F]+$", RegexOptions.Compiled);
     private static readonly Regex Ipv4 = new(@"^\d{1,3}(?:\.\d{1,3}){3}$", RegexOptions.Compiled);
@@ -59,6 +62,13 @@ public static class CaseIocs
         "elf", "bin", "tmp", "csv", "ini", "cfg", "phtml", "pyc", "jar", "war", "zip", "out",
         "cmd", "vbs", "hta", "scr", "sys", "msi", "lnk", "7z", "rar",
     };
+
+    // --fast, -enc, --mode=quick: a command-line switch, kept as a String IOC
+    private static readonly Regex SwitchRx = new(@"^--?[A-Za-z][A-Za-z0-9_\-]*(?:=\S+)?$", RegexOptions.Compiled);
+    private static readonly Regex StringPrefixRx = new(@"^(?:string|text|str|keyword)\s*:\s*(?<v>.+)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>True for command-line switches (--fast, -enc): String IOCs without a "string:" prefix.</summary>
+    public static bool LooksLikeSwitch(string v) => v.Length >= 3 && SwitchRx.IsMatch(v);
 
     /// <summary>True for values whose kind (File) is clear without a "file:" prefix.</summary>
     public static bool LooksLikeFile(string v) =>
@@ -80,7 +90,15 @@ public static class CaseIocs
     /// <summary>Returns the IOC for a token, or null when it isn't one.</summary>
     public static Ioc? Classify(string token, string comment = "")
     {
+        var sp = StringPrefixRx.Match((token ?? "").Trim());
+        if (sp.Success)
+        {
+            var sv = sp.Groups["v"].Value.Trim();
+            if (sv.Length >= 2 && sv[0] == '"' && sv[^1] == '"') sv = sv[1..^1];
+            return sv.Length >= 2 ? new Ioc("String", sv, comment) : null;
+        }
         var raw = (token ?? "").Trim().Trim('"', '\'', '<', '>', '(', ')', '`');
+        if (LooksLikeSwitch(raw)) return new Ioc("String", raw, comment);
         // Windows paths: "[.]" re-fanging and bracket trimming would damage them
         if (WinPathRx.IsMatch(raw)) return new Ioc("File", raw.TrimEnd(',', ';'), comment);
 
@@ -171,6 +189,17 @@ public static class CaseIocs
                 line = line[..hash.Index].Trim();
             }
 
+            // string:<text> takes the rest of the line, spaces included
+            if (StringPrefixRx.IsMatch(line))
+            {
+                if (Classify(line, comment) is { } str)
+                {
+                    if (seen.Add((str.Kind, str.Value.ToLowerInvariant()))) result.Add(str);
+                }
+                else rejected.Add(line.Length > 80 ? line[..77] + "..." : line);
+                continue;
+            }
+
             bool any = false;
             foreach (var tok in Regex.Split(line, @"[\s,;|]+").Where(x => x.Length > 0))
             {
@@ -212,7 +241,7 @@ public static class CaseIocs
     {
         var sb = new StringBuilder();
         sb.AppendLine("# Case IOCs — one per line, text after \" #\" is a comment.");
-        sb.AppendLine("# Prefix user: or file: for user names and bare file names.");
+        sb.AppendLine("# Prefix user: or file: for user names and bare file names, string: for any other text.");
         if (!string.IsNullOrWhiteSpace(caseName)) sb.AppendLine($"# Case: {caseName}");
         foreach (var g in iocs.GroupBy(i => i.Kind).OrderBy(g => Array.IndexOf(KindOrder, g.Key)))
         {
@@ -231,7 +260,8 @@ public static class CaseIocs
 /// Finds case IOCs in a line of text. Matching is exact on token boundaries:
 /// 1.2.3.4 does not hit 11.2.3.45; a CIDR matches every address in it; a
 /// domain also matches its subdomains; a file name matches as a whole path
-/// component; Amcache's "0000"-padded SHA1 values match.
+/// component; Amcache's "0000"-padded SHA1 values match; a string matches
+/// case-insensitively as a whole word, so --fast does not hit --faster.
 /// </summary>
 public sealed class IocMatcher
 {
@@ -246,6 +276,7 @@ public sealed class IocMatcher
     private readonly Dictionary<string, Ioc> _domains = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Ioc> _substrings = new();   // URL, Email
     private readonly List<Ioc> _files = new();
+    private readonly List<Ioc> _strings = new();
     private readonly Regex? _users;
     private readonly Dictionary<string, Ioc> _userMap = new(StringComparer.OrdinalIgnoreCase);
     private readonly bool _anyV6;
@@ -276,6 +307,7 @@ public sealed class IocMatcher
                 case "URL": case "Email": _substrings.Add(i); break;
                 case "File": _files.Add(i); break;
                 case "User": _userMap[i.Value] = i; break;
+                case "String": _strings.Add(i); break;
             }
         }
         if (_userMap.Count > 0)
@@ -320,6 +352,8 @@ public sealed class IocMatcher
             if (line.Contains(s.Value, StringComparison.OrdinalIgnoreCase)) Add(s);
         foreach (var f in _files)
             if (ContainsPath(line, f.Value)) Add(f);
+        foreach (var s in _strings)
+            if (ContainsWord(line, s.Value)) Add(s);
         if (_users != null)
             foreach (Match m in _users.Matches(line))
                 if (_userMap.TryGetValue(m.Value, out var u)) Add(u);
@@ -344,6 +378,23 @@ public sealed class IocMatcher
         if (rem == 0) return true;
         int mask = 0xFF << (8 - rem) & 0xFF;
         return (a[full] & mask) == (b[full] & mask);
+    }
+
+    private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '-';
+
+    /// <summary>Case-insensitive whole-word match: "--fast" hits "x --fast -y" but not "--faster" or "x--fast".</summary>
+    private static bool ContainsWord(string line, string value)
+    {
+        int idx = 0;
+        while ((idx = line.IndexOf(value, idx, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            int end = idx + value.Length;
+            bool okBefore = !IsWordChar(value[0]) || idx == 0 || !IsWordChar(line[idx - 1]);
+            bool okAfter = !IsWordChar(value[^1]) || end >= line.Length || !IsWordChar(line[end]);
+            if (okBefore && okAfter) return true;
+            idx++;
+        }
+        return false;
     }
 
     private static bool IsPathChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '-' or '.';
