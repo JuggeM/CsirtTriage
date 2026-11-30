@@ -101,6 +101,52 @@ public static class KapeDiscovery
         return result;
     }
 
+    /// <summary>
+    /// Where a host's raw files (PowerShell history, web logs) are: its KAPE output folder,
+    /// plus its folder(s) in &lt;case&gt;\Decompressed\ whose name is one of <paramref name="names"/>
+    /// or an ORC folder for one of them.
+    /// </summary>
+    public static IEnumerable<string> RawRoots(string kapeRoot, string caseFolder, IEnumerable<string> names)
+    {
+        yield return kapeRoot;
+        var decompressed = Path.Combine(caseFolder, "Decompressed");
+        if (string.IsNullOrEmpty(caseFolder) || !Directory.Exists(decompressed)) yield break;
+
+        var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var n in names.Where(n => !string.IsNullOrWhiteSpace(n)))
+        {
+            wanted.Add(n);
+            if (HostFromFolderName(n) is { } orc) wanted.Add(orc);
+        }
+
+        string[] dirs;
+        try { dirs = Directory.GetDirectories(decompressed); } catch { yield break; }
+        var hostRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(kapeRoot)) + Path.DirectorySeparatorChar;
+        foreach (var d in dirs.OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+        {
+            var n = Path.GetFileName(d);
+            if (!wanted.Contains(n) && !(HostFromFolderName(n) is { } h && wanted.Contains(h))) continue;
+            if (hostRoot.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(d)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;   // already listed
+            yield return d;
+        }
+    }
+
+    /// <summary>Name, size and a hash of the first 4 KB: the same file copied to two places counts once.</summary>
+    public static string FileIdentity(string path)
+    {
+        var fi = new FileInfo(path);
+        var head = new byte[4096];
+        int n = 0;
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            n = fs.Read(head, 0, head.Length);
+        }
+        catch (IOException) { return path; }
+        catch (UnauthorizedAccessException) { return path; }
+        return $"{fi.Name}|{fi.Length}|{Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(head.AsSpan(0, n)))}";
+    }
+
     /// <summary>Host name from a DFIR-ORC style folder name ("ORC_WorkStation_WS01_20261101_…").</summary>
     public static string? HostFromFolderName(string folder)
     {

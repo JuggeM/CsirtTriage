@@ -87,7 +87,7 @@ public static class CaseFinisher
                     }
                     hits = info.Kind switch
                     {
-                        CollectionKind.Kape => IocSearch.SearchKapeHost(info.SourceRoot, matcher, ct),
+                        CollectionKind.Kape => IocSearch.SearchKapeHost(info.SourceRoot, caseFolder, new[] { info.Collection, info.Hostname }, matcher, ct),
                         CollectionKind.M365 => IocSearch.SearchM365(info.ProcessedDir, matcher, ct),
                         _ => IocSearch.SearchUacCollection(info.ProcessedDir, dir, Directory.Exists(info.SourceRoot) ? info.SourceRoot : null, matcher, ct),
                     };

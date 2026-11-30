@@ -139,6 +139,8 @@ Check ($summary -match "WS01\s+$arrow DC01") 'lateral WS01 -> DC01'
 Check ($summary -notmatch "FS01\s+$arrow WS01") 'no reversed link FS01 -> WS01'
 $hits = @(Import-Csv (Join-Path $processed 'WS01\IocHits.csv') -Encoding UTF8)
 Check ($hits.Count -eq 5) "WS01 case IOC hits = 5 (got $($hits.Count))"
+$psUrl = @($hits | Where-Object { $_.Ioc -eq 'http://198.51.100.7/a.ps1' })
+Check ($psUrl.Count -eq 1 -and $psUrl[0].Sources -match 'PSHISTORY') "case IOC found in PowerShell history (sources: $($psUrl.Sources))"
 Check (Test-Path (Join-Path $processed 'WS01\QuickWins.rtf')) 'WS01 QuickWins.rtf written'
 
 Write-Host 'Layout'

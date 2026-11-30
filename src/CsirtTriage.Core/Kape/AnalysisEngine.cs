@@ -164,7 +164,7 @@ public sealed class AnalysisEngine
                 ct.ThrowIfCancellationRequested();
                 if (file.StartsWith(outputBase, StringComparison.OrdinalIgnoreCase)) continue;
                 var a = raw.FirstOrDefault(x => x.AcceptsRaw(file));
-                if (a == null || !seen.Add(FileIdentity(file))) continue;
+                if (a == null || !seen.Add(KapeDiscovery.FileIdentity(file))) continue;
                 _log($"[{host.Name}] {a.Source}: {file}");
                 try { a.Analyse(file, ctx); }
                 catch (OperationCanceledException) { throw; }
@@ -176,38 +176,8 @@ public sealed class AnalysisEngine
     /// <summary>The host's KAPE output folder, plus its folder(s) in Decompressed\.</summary>
     private IEnumerable<string> RawRoots(KapeHost host, AnalysisContext ctx)
     {
-        yield return host.RootPath;
-        var decompressed = Path.Combine(_config.CaseFolderPath, "Decompressed");
-        if (!Directory.Exists(decompressed)) yield break;
-
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { host.Name };
-        if (KapeDiscovery.HostFromFolderName(host.Name) is { } orcHost) names.Add(orcHost);
+        var names = new List<string> { host.Name };
         if (ctx.HostnameVotes.OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault() is { } voted) names.Add(voted);
-
-        string[] dirs;
-        try { dirs = Directory.GetDirectories(decompressed); } catch { yield break; }
-        var hostRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(host.RootPath)) + Path.DirectorySeparatorChar;
-        foreach (var d in dirs.OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
-        {
-            var n = Path.GetFileName(d);
-            if (!names.Contains(n) && !(KapeDiscovery.HostFromFolderName(n) is { } h && names.Contains(h))) continue;
-            if (hostRoot.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(d)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;   // already listed
-            yield return d;
-        }
-    }
-
-    private static string FileIdentity(string path)
-    {
-        var fi = new FileInfo(path);
-        var head = new byte[4096];
-        int n = 0;
-        try
-        {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            n = fs.Read(head, 0, head.Length);
-        }
-        catch (IOException) { return path; }
-        catch (UnauthorizedAccessException) { return path; }
-        return $"{fi.Name}|{fi.Length}|{Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(head.AsSpan(0, n)))}";
+        return KapeDiscovery.RawRoots(host.RootPath, _config.CaseFolderPath, names);
     }
 }

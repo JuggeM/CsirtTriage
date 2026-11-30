@@ -26,7 +26,7 @@ if (Test-Path $WorkFolder) {
 Set-Content -Path $marker -Value 'created by Test-MixedCase.ps1'
 Copy-Item (Join-Path $PSScriptRoot 'example-iocs.txt') (Join-Path $WorkFolder 'iocs.txt') -Force
 # String IOCs: a command-line switch on Windows and Linux, and one that must not match (--transfer is not --transfers)
-Add-Content -Path (Join-Path $WorkFolder 'iocs.txt') -Value "--transfers  # rclone tuning`n--pool  # miner`n--transfer  # must not match"
+Add-Content -Path (Join-Path $WorkFolder 'iocs.txt') -Value "--transfers  # rclone tuning`n--pool  # miner`n--transfer  # must not match`nstring:remote:loot  # only in PowerShell history"
 # An ORC collection the processing script hasn't handled yet
 New-Item -ItemType Directory -Force (Join-Path $WorkFolder 'Decompressed/ORC_WorkStation_WS99_20261103_080000/Windows') | Out-Null
 
@@ -77,6 +77,8 @@ $wsHits = @(Import-Csv (Join-Path $level2 'WS01/IocHits.csv') -Encoding UTF8)
 $webHits = @(Get-ChildItem $level2 -Directory -Filter 'uac-web01*' | ForEach-Object { Import-Csv (Join-Path $_.FullName 'IocHits.csv') -Encoding UTF8 })
 Check (@($wsHits | Where-Object { $_.Ioc -eq '--transfers' }).Count -eq 1) 'string IOC --transfers found on WS01 (rclone command line)'
 Check (@($webHits | Where-Object { $_.Ioc -eq '--pool' }).Count -eq 1) 'string IOC --pool found on web01 (miner cron job)'
+$psHit = @($wsHits | Where-Object { $_.Ioc -eq 'remote:loot' })
+Check ($psHit.Count -eq 1 -and $psHit[0].Sources -eq 'PSHISTORY' -and $psHit[0].Hits -eq '1') "string IOC found only in PowerShell history, two copies of the file counted once (hits $($psHit.Hits), $($psHit.Sources))"
 Check (@($wsHits + $webHits | Where-Object { $_.Ioc -eq '--transfer' }).Count -eq 0) 'string IOC --transfer does not match --transfers'
 
 Write-Host 'Case tracker workbook'

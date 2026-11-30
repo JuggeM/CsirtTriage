@@ -26,9 +26,16 @@ public static class IocSearch
     // ── KAPE ─────────────────────────────────────────────────────────
     /// <summary>
     /// Every EZ Tools CSV of a KAPE host, raw lines, so columns no analyser
-    /// reads are covered too.
+    /// reads are covered too; plus the PowerShell (PSReadLine) history files
+    /// in the KAPE output and in the host's folder(s) in Decompressed\.
     /// </summary>
-    public static List<IocHit> SearchKapeHost(string kapeRoot, IocMatcher matcher, CancellationToken ct = default)
+    public static List<IocHit> SearchKapeHost(string kapeRoot, IocMatcher matcher, CancellationToken ct = default) =>
+        SearchKapeHost(kapeRoot, "", Array.Empty<string>(), matcher, ct);
+
+    /// <param name="caseFolder">The case folder, for Decompressed\; empty to search the KAPE output only.</param>
+    /// <param name="hostNames">Collection and host name, to find the host's folder(s) in Decompressed\.</param>
+    public static List<IocHit> SearchKapeHost(string kapeRoot, string caseFolder, IEnumerable<string> hostNames,
+        IocMatcher matcher, CancellationToken ct = default)
     {
         var hits = new Dictionary<Ioc, IocHit>();
         if (matcher.IsEmpty || !Directory.Exists(kapeRoot)) return new();
@@ -54,7 +61,44 @@ public static class IocSearch
                 }
             }
         }
+        SearchPowerShellHistory(kapeRoot, caseFolder, hostNames, matcher, hits, ct);
         return Ordered(hits);
+    }
+
+    /// <summary>
+    /// PSReadLine history: every command typed in PowerShell, no timestamps. A copy of
+    /// the same file in the KAPE output and in Decompressed\ is searched once.
+    /// </summary>
+    private static void SearchPowerShellHistory(string kapeRoot, string caseFolder, IEnumerable<string> hostNames,
+        IocMatcher matcher, Dictionary<Ioc, IocHit> hits, CancellationToken ct)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        var userRx = new Regex(@"[\\/]Users[\\/](?<u>[^\\/]+)[\\/]AppData[\\/]", RegexOptions.IgnoreCase | RegexOptions.RightToLeft);
+        foreach (var root in KapeDiscovery.RawRoots(kapeRoot, caseFolder, hostNames))
+        {
+            IEnumerable<string> files;
+            try { files = Directory.EnumerateFiles(root, "*_history.txt", options).Where(Kape.PowerShellHistoryAnalyser.IsHistoryFile).ToList(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            foreach (var file in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!seen.Add(KapeDiscovery.FileIdentity(file))) continue;
+                var um = userRx.Match(file);
+                var user = um.Success ? um.Groups["u"].Value : "?";
+                int n = 0;
+                foreach (var line in SafeLines(file))
+                {
+                    n++;
+                    var found = matcher.Match(line);
+                    foreach (var ioc in found)
+                    {
+                        if (!hits.TryGetValue(ioc, out var h)) hits[ioc] = h = new IocHit { Ioc = ioc };
+                        h.Add("PSHISTORY", null, $"{user} #{n}: {line}");
+                    }
+                }
+            }
+        }
     }
 
     private static string KapeSource(string file)

@@ -18,7 +18,10 @@ public sealed class PowerShellHistoryAnalyser : IRawFileAnalyser
     public bool Enabled(AnalyserConfig c) => c.AnalysePowerShellHistory;
     public bool Accepts(string fileName) => false;
 
-    public bool AcceptsRaw(string path) =>
+    public bool AcceptsRaw(string path) => IsHistoryFile(path);
+
+    /// <summary>A PSReadLine history file: ...\PSReadLine\*_history.txt.</summary>
+    public static bool IsHistoryFile(string path) =>
         path.EndsWith("_history.txt", StringComparison.OrdinalIgnoreCase)
         && string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "PSReadLine", StringComparison.OrdinalIgnoreCase);
 
