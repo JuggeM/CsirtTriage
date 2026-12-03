@@ -31,7 +31,8 @@ namespace CsirtTriage.Core.Reporting
         private static Seg M(string t, string? color = null) => new(t, Code: true, Color: color, Size: 17);
         private static Seg Dim(string t) => new(t, Color: Muted);
 
-        public static void Write(string path, CaseReportData data, CaseReportNotes notes)
+        /// <param name="lateralPng">The lateral movement drawing (rendered by the app), or null for none.</param>
+        public static void Write(string path, CaseReportData data, CaseReportNotes notes, byte[]? lateralPng = null)
         {
             var c = CaseReport.Compose(data, notes);
             using var stream = new FileStream(path, FileMode.Create, FileAccess.ReadWrite);
@@ -167,18 +168,24 @@ namespace CsirtTriage.Core.Reporting
             }
 
             // Lateral movement
-            if (data.Lateral.Count > 0)
+            if (lateralPng != null)
             {
                 body.Append(H1("Lateral movement between case hosts"));
-                var widths = new[] { 1300, 2300, 4838, 1200 };
+                body.Append(Picture(main, lateralPng, data.Graph.Width, data.Graph.Height, "Lateral movement"));
+            }
+            if (data.Lateral.Count > 0)
+            {
+                if (lateralPng == null) body.Append(H1("Lateral movement between case hosts"));
+                var widths = new[] { 1200, 1900, 1500, 4038, 1000 };
                 var t = NewTable(widths);
-                t.Append(HeaderRow(widths, "From", "To", "Evidence", "Source"));
+                t.Append(HeaderRow(widths, "From", "To", "Type", "Evidence", "Source"));
                 foreach (var l in data.Lateral)
                 {
                     var ips = c.HostIps(l.To);
                     t.Append(Row(widths,
                         new[] { M(l.From) },
                         new[] { M(l.To), Dim(ips.Length > 0 ? $" ({ips})" : "") },
+                        new[] { new Seg("■ ", Color: LinkKinds.Style(l.Kind).Color.TrimStart('#')), S(l.Kind) },
                         new[] { S(l.Evidence == null ? "" : CaseReport.SplitTitle(l.Evidence.Text).Title),
                                 Dim(l.Evidence?.TimeUtc is DateTime tm ? $" {tm:yyyy-MM-dd HH:mm:ss}" : "") },
                         new[] { Dim(l.Evidence?.Source ?? "") }));
@@ -397,5 +404,42 @@ namespace CsirtTriage.Core.Reporting
                 ParaStyle("Heading2", "heading 2", 20, 160, 60, false, 1));
             part.Styles.Save();
         }
-    }
+    
+        /// <summary>A PNG as an inline picture, shrunk to the page width. <paramref name="w"/>/<paramref name="h"/> are its size in 96-dpi pixels.</summary>
+        private static W.Paragraph Picture(MainDocumentPart main, byte[] png, double w, double h, string name)
+        {
+            var part = main.AddImagePart(ImagePartType.Png);
+            using (var ms = new MemoryStream(png)) part.FeedData(ms);
+            var id = main.GetIdOfPart(part);
+            long cx = (long)(w * 9525), cy = (long)(h * 9525), max = PageWidth * 635L;
+            if (cx > max) { cy = cy * max / cx; cx = max; }
+            uint pid = (uint)(main.ImageParts.Count() + 100);
+
+            var pic = new DocumentFormat.OpenXml.Drawing.Pictures.Picture(
+                new DocumentFormat.OpenXml.Drawing.Pictures.NonVisualPictureProperties(
+                    new DocumentFormat.OpenXml.Drawing.Pictures.NonVisualDrawingProperties { Id = pid, Name = name + ".png" },
+                    new DocumentFormat.OpenXml.Drawing.Pictures.NonVisualPictureDrawingProperties()),
+                new DocumentFormat.OpenXml.Drawing.Pictures.BlipFill(
+                    new DocumentFormat.OpenXml.Drawing.Blip { Embed = id },
+                    new DocumentFormat.OpenXml.Drawing.Stretch(new DocumentFormat.OpenXml.Drawing.FillRectangle())),
+                new DocumentFormat.OpenXml.Drawing.Pictures.ShapeProperties(
+                    new DocumentFormat.OpenXml.Drawing.Transform2D(
+                        new DocumentFormat.OpenXml.Drawing.Offset { X = 0, Y = 0 },
+                        new DocumentFormat.OpenXml.Drawing.Extents { Cx = cx, Cy = cy }),
+                    new DocumentFormat.OpenXml.Drawing.PresetGeometry(new DocumentFormat.OpenXml.Drawing.AdjustValueList())
+                    { Preset = DocumentFormat.OpenXml.Drawing.ShapeTypeValues.Rectangle }));
+            var inline = new DocumentFormat.OpenXml.Drawing.Wordprocessing.Inline(
+                new DocumentFormat.OpenXml.Drawing.Wordprocessing.Extent { Cx = cx, Cy = cy },
+                new DocumentFormat.OpenXml.Drawing.Wordprocessing.EffectExtent { LeftEdge = 0, TopEdge = 0, RightEdge = 0, BottomEdge = 0 },
+                new DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties { Id = pid, Name = name, Description = name },
+                new DocumentFormat.OpenXml.Drawing.Wordprocessing.NonVisualGraphicFrameDrawingProperties(
+                    new DocumentFormat.OpenXml.Drawing.GraphicFrameLocks { NoChangeAspect = true }),
+                new DocumentFormat.OpenXml.Drawing.Graphic(
+                    new DocumentFormat.OpenXml.Drawing.GraphicData(pic) { Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture" }))
+            { DistanceFromTop = 0U, DistanceFromBottom = 0U, DistanceFromLeft = 0U, DistanceFromRight = 0U };
+            return new W.Paragraph(
+                new W.ParagraphProperties(new W.SpacingBetweenLines { After = "160" }),
+                new W.Run(new W.Drawing(inline)));
+        }
+}
 }

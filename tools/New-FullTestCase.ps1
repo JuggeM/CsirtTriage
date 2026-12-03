@@ -166,6 +166,8 @@ All IPs and domains are from documentation ranges; nothing points at real system
 
 **Case report**
 - [ ] Title is the case name. **Hosts and collections** (host, type, IP, critical/high/medium) comes before the bottom line.
+- [ ] **Lateral movement** drawing under the hosts: 203.0.113.45 (dashed box) → WS01 in orange-red (RDP), → corp.example in light blue (cloud sign-in), → the Linux hosts in yellow (SSH); WS01 → DC01 blue (network logon), WS01 → FS01 blue and pink (admin share); file01 → web01 → db01 → app01 green (file copy). Hovering an arrow shows user and evidence. **Open full size** opens ``Level2\LateralMovement.svg``.
+- [ ] The drawing is in the HTML, Word and RTF exports; the lateral table has a **Type** column.
 - [ ] The bottom line is one summary sentence and then a list: the strongest finding per host, lateral movement, case IOCs, exfiltration.
 - [ ] Export → HTML, Word (.docx), RTF and case tracker (.xlsx): each opens.
 - [ ] ``Level2\CaseTracker.xlsx`` has two sheets: **Hosts** (DataSource ``UAC: …`` for Linux, ``KAPE: …`` for Windows) and **M365** (account, source IP, location, target).

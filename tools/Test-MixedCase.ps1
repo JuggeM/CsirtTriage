@@ -70,6 +70,22 @@ $multi = ($summary -split "`n" | Where-Object { $_ -match '203\.0\.113\.45\s+EXT
 Check ($multi -match 'corp\.example' -and $multi -match 'web01' -and $multi -match 'WS01') "attacker IP 203.0.113.45 linked across the tenant, Linux and Windows ($($multi.Trim()))"
 foreach ($h in 'web01', 'db01', 'WS01', 'DC01', 'FS01', 'corp\.example') { Check ($summary -match "(?m)^\s+$h\s+\d+") "$h ranked in the case summary" }
 $caseFindings = @(Import-Csv (Join-Path $level2 'CaseFindings.csv') -Encoding UTF8)
+
+Write-Host 'Lateral movement drawing'
+$svgPath = Join-Path $level2 'LateralMovement.svg'
+Check (Test-Path $svgPath) 'Level2\LateralMovement.svg written'
+$svg = if (Test-Path $svgPath) { Get-Content $svgPath -Raw -Encoding UTF8 } else { '' }
+foreach ($edge in @(
+        @('203.0.113.45 → WS01: RDP (interactive)', '#D55E00'),
+        @('203.0.113.45 → web01: SSH', '#E69F00'),
+        @('203.0.113.45 → corp.example: Cloud sign-in', '#56B4E9'),
+        @('WS01 → DC01: Network logon', '#0072B2'),
+        @('WS01 → FS01: Admin share', '#CC79A7'),
+        @('file01 → web01: File copy / share', '#009E73'))) {
+    $rx = '<title>' + [regex]::Escape($edge[0]) + '[^<]*</title><path [^>]*stroke="' + $edge[1] + '"'
+    Check ($svg -match $rx) "drawing: $($edge[0]) in $($edge[1])"
+}
+Check ($svg -match 'Source outside the case' -and $svg -match 'Microsoft 365') 'drawing legend names host types'
 Check (@($caseFindings | Where-Object Source -eq 'EVTX').Count -gt 0 -and @($caseFindings | Where-Object Source -eq 'AUTH').Count -gt 0 -and @($caseFindings | Where-Object Source -like 'M365-*').Count -gt 0) 'CaseFindings.csv has Windows, Linux and M365 findings'
 
 Write-Host 'String IOCs'

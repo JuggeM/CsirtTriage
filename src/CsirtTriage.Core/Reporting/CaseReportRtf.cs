@@ -14,7 +14,8 @@ namespace CsirtTriage.Core.Reporting
     /// </summary>
     public static class CaseReportRtf
     {
-        public static string Render(CaseReportData data, CaseReportNotes notes)
+        /// <param name="lateralPng">The lateral movement drawing (rendered by the app), or null for none.</param>
+        public static string Render(CaseReportData data, CaseReportNotes notes, byte[]? lateralPng = null)
         {
             var c = CaseReport.Compose(data, notes);
             var sb = new StringBuilder();
@@ -121,10 +122,21 @@ namespace CsirtTriage.Core.Reporting
             }
 
             // Lateral movement
-            if (data.Lateral.Count > 0)
+            if (lateralPng != null)
             {
                 H2(sb, "Lateral movement between case hosts");
-                var rows = new List<string[]> { new[] { "From", "To", "Evidence", "Source" } };
+                // \picw/\pich: size in pixels; \picwgoal/\pichgoal: size on the page in twips (15 per 96-dpi pixel), shrunk to the page width
+                double fit = Math.Min(1, PageWidth / (data.Graph.Width * 15));
+                int pw = (int)(data.Graph.Width * 15 * fit), ph = (int)(data.Graph.Height * 15 * fit);
+                sb.Append($@"{{\pard\sa160 {{\pict\pngblip\picw{(int)data.Graph.Width}\pich{(int)data.Graph.Height}\picwgoal{pw}\pichgoal{ph} ");
+                var hex = Convert.ToHexString(lateralPng);
+                for (int i = 0; i < hex.Length; i += 128) sb.Append('\n').Append(hex, i, Math.Min(128, hex.Length - i));
+                sb.Append("}\\par}\n");
+            }
+            if (data.Lateral.Count > 0)
+            {
+                if (lateralPng == null) H2(sb, "Lateral movement between case hosts");
+                var rows = new List<string[]> { new[] { "From", "To", "Type", "Evidence", "Source" } };
                 foreach (var l in data.Lateral)
                 {
                     var ips = c.HostIps(l.To);
@@ -132,12 +144,13 @@ namespace CsirtTriage.Core.Reporting
                     {
                         $@"\f1 {E(l.From)}",
                         $@"\f1 {E(l.To)}\f0" + (ips.Length > 0 ? $@"{{\cf{Muted}  ({E(ips)})}}" : ""),
+                        E(l.Kind),
                         E(l.Evidence == null ? "" : CaseReport.SplitTitle(l.Evidence.Text).Title) +
                             (l.Evidence?.TimeUtc is DateTime t ? $@" {{\cf{Muted} {t:yyyy-MM-dd HH:mm:ss}}}" : ""),
                         $@"\cf{Muted} {E(l.Evidence?.Source)}",
                     });
                 }
-                Table(sb, new[] { 1300, 2300, 4838, 1200 }, rows.ToArray(), header: true);
+                Table(sb, new[] { 1200, 1900, 1500, 4038, 1000 }, rows.ToArray(), header: true);
             }
 
 

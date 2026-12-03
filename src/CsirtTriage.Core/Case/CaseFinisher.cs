@@ -39,6 +39,7 @@ public static class CaseFinisher
             {
                 // Every critical and high finding as case tracker rows; the Case report panel exports the ticked ones
                 var data = CaseReport.Build(resultsRoot, caseName, analyst);
+                WriteLateralSvg(resultsRoot, data, log);
                 var rows = CaseTracker.Rows(data, data.Findings.Where(f => f.Rank <= 1));
                 CaseTracker.Write(tracker, rows);
                 log($"Case tracker rows ({rows.Count} critical/high: {rows.Hosts.Count} on Hosts, {rows.M365.Count} on M365) written: {tracker}");
@@ -189,5 +190,20 @@ public static class CaseFinisher
             var f = IocSearch.SplitCsv(line);
             if (f.Count >= 9) yield return new FindingRow(f[4], f[7], f[8]);
         }
+    }
+
+    public const string LateralSvgFile = "LateralMovement.svg";
+
+    /// <summary>The lateral movement drawing as Level2\LateralMovement.svg (removed when there are no links).</summary>
+    private static void WriteLateralSvg(string resultsRoot, CaseReportData data, Action<string> log)
+    {
+        var path = Path.Combine(resultsRoot, LateralSvgFile);
+        try
+        {
+            if (data.Graph.IsEmpty) { if (File.Exists(path)) File.Delete(path); return; }
+            File.WriteAllText(path, data.Graph.ToSvg(), new System.Text.UTF8Encoding(false));
+            log($"Lateral movement drawing ({data.Graph.Nodes.Count} hosts, {data.Graph.Edges.Count} links) written: {path}");
+        }
+        catch (Exception ex) { log($"[WARN] {LateralSvgFile} not written: {ex.Message}"); }
     }
 }

@@ -35,10 +35,11 @@ public static class CaseSummary
         public bool IocSearched;
     }
 
-    /// <summary>A link from one case host to another, with the strongest evidence.</summary>
-    public sealed record LateralLink(string From, string To, LinkEvidence Evidence)
+    /// <summary>A link from one case host to another, with the strongest evidence and its type (<see cref="LinkKinds"/>).</summary>
+    public sealed record LateralLink(string From, string To, LinkEvidence Evidence, string Kind = LinkKinds.Other)
     {
         public DateTime? TimeUtc => Evidence.TimeUtc;
+        public string User { get; init; } = "";
     }
 
     /// <summary>What shows the link: a logon record or a finding that names the other host's address.</summary>
@@ -215,7 +216,8 @@ public static class CaseSummary
                             : l[4].Length > 0 && ipOwner.TryGetValue(l[4], out var o) ? o : null;
                 if (src == null || src.Equals(dest.Hostname, StringComparison.OrdinalIgnoreCase)) continue;
                 links.Add(new LateralLink(src, dest.Hostname, new LinkEvidence(
-                    $"{l[2]} logon as {l[1]} x{l[6]}, last {l[8]} [{l[5]}]", ParseTime(l[7]), "EVTX")));
+                    $"{l[2]} logon as {l[1]} x{l[6]}, last {l[8]} [{l[5]}]", ParseTime(l[7]), dest.Kind == "UAC" ? "AUTH" : "EVTX"),
+                    LinkKinds.FromLogon(l[2], l[5])) { User = l[1] });
             }
 
         foreach (var h in hosts)
@@ -230,9 +232,10 @@ public static class CaseSummary
                                 || (x.From.Equals(h.Hostname, StringComparison.OrdinalIgnoreCase) && x.To.Equals(owner, StringComparison.OrdinalIgnoreCase)))) continue;
                 // Otherwise h's findings name owner's address: h reached out to owner (e.g. \\10.10.1.30\share)
                 var evidence = new LinkEvidence(ev.Text, ev.TimeUtc, ev.Source);
+                var kind = LinkKinds.FromText(ev.Text + " " + ev.Detail);
                 links.Add(IsInboundFrom(ev.Text + " " + ev.Detail, ip)
-                    ? new LateralLink(owner, h.Hostname, evidence)      // "… from 10.10.1.21": owner came in
-                    : new LateralLink(h.Hostname, owner, evidence));    // "\10.10.1.30\share": h reached out
+                    ? new LateralLink(owner, h.Hostname, evidence, kind)      // "… from 10.10.1.21": owner came in
+                    : new LateralLink(h.Hostname, owner, evidence, kind));    // "\10.10.1.30\share": h reached out
             }
 
         // Another case host by name in this host's outbound findings: \\FS01\C$, "RDP from this host to FS01"
@@ -245,7 +248,8 @@ public static class CaseSummary
                     $@"\\\\{name}(?:\.[\w.-]+)?\\|\bto {name}(?:\.[\w.-]+)?\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 var ev = h.Findings.Where(f => rx.IsMatch(f.Text + " " + f.Detail))
                                    .OrderBy(f => f.Rank).ThenBy(f => f.TimeUtc ?? DateTime.MaxValue).FirstOrDefault();
-                if (ev != null) links.Add(new LateralLink(h.Hostname, o.Hostname, new LinkEvidence(ev.Text, ev.TimeUtc, ev.Source)));
+                if (ev != null) links.Add(new LateralLink(h.Hostname, o.Hostname, new LinkEvidence(ev.Text, ev.TimeUtc, ev.Source),
+                    LinkKinds.FromText(ev.Text + " " + ev.Detail)));
             }
 
         return links.OrderBy(l => l.TimeUtc ?? DateTime.MaxValue).ThenBy(l => l.From).ToList();

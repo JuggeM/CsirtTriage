@@ -30,6 +30,7 @@ public class CaseReportViewModel : ViewModelBase
         DraftBlufCommand = new RelayCommand(_ => { if (_data != null) Bluf = CaseReport.DraftBluf(_data); }, _ => _data != null);
         ExportCommand = new RelayCommand(p => Export(p as string ?? "html"), _ => _data != null);
         OpenCommand = new RelayCommand(_ => OpenInBrowser(), _ => _data != null);
+        OpenGraphCommand = new RelayCommand(_ => OpenGraph(), _ => _graph != null);
         SaveCommand = new RelayCommand(_ => Save(), _ => _data != null);
         SelectAllCommand = new RelayCommand(_ => SetIncluded(_ => true), _ => _data != null);
         SelectHighCommand = new RelayCommand(_ => SetIncluded(f => f.Rank <= 1), _ => _data != null);
@@ -59,6 +60,7 @@ public class CaseReportViewModel : ViewModelBase
     public ICommand DraftBlufCommand { get; }
     public ICommand ExportCommand { get; }
     public ICommand OpenCommand { get; }
+    public ICommand OpenGraphCommand { get; }
     public ICommand SaveCommand { get; }
 
     public IReadOnlyList<string> SeverityLevels => CaseReport.SeverityLevels;
@@ -99,6 +101,13 @@ public class CaseReportViewModel : ViewModelBase
 
     private bool _hasData;
     public bool HasData { get => _hasData; private set => SetField(ref _hasData, value); }
+
+    private LateralGraph? _graph;
+    /// <summary>The lateral movement drawing; null when no case hosts are linked.</summary>
+    public LateralGraph? Graph { get => _graph; private set { if (SetField(ref _graph, value)) OnPropertyChanged(nameof(HasGraph)); } }
+    public bool HasGraph => _graph != null;
+    public string GraphCaption => _graph == null ? "" :
+        $"{_graph.Nodes.Count} host(s), {_graph.Edges.Count} link(s). Colour shows how a host was reached; the time is the first link. Hover a line for its evidence.";
 
     private bool _dirty;
     private bool _loading;
@@ -177,6 +186,8 @@ public class CaseReportViewModel : ViewModelBase
         _loadedFor = root;
         _loadedStamp = Stamp(root);
         HasData = true;
+        Graph = data.Graph.IsEmpty ? null : data.Graph;
+        OnPropertyChanged(nameof(GraphCaption));
         UpdateSummary();
         StatusText = $"Built from {data.Hosts.Count} collection(s) at {DateTime.Now:HH:mm}. Edits are saved with the case.";
     }
@@ -189,6 +200,7 @@ public class CaseReportViewModel : ViewModelBase
         _data = null;
         _loadedFor = null;
         HasData = false;
+        Graph = null;
         Summary = "";
         StatusText = message;
     }
@@ -254,10 +266,10 @@ public class CaseReportViewModel : ViewModelBase
             switch (Path.GetExtension(path).ToLowerInvariant())
             {
                 case ".rtf":
-                    File.WriteAllText(path, CaseReportRtf.Render(_data, _notes), Encoding.ASCII);
+                    File.WriteAllText(path, CaseReportRtf.Render(_data, _notes, Views.LateralGraphView.RenderPng(Graph)), Encoding.ASCII);
                     break;
                 case ".docx":
-                    CaseReportDocx.Write(path, _data, _notes);
+                    CaseReportDocx.Write(path, _data, _notes, Views.LateralGraphView.RenderPng(Graph));
                     break;
                 case ".xlsx":
                     // Case tracker rows: exactly the findings ticked for the report
@@ -322,6 +334,23 @@ public class CaseReportViewModel : ViewModelBase
         catch (Exception ex)
         {
             StatusText = $"Report written to {p}, but it couldn't be opened: {ex.Message}";
+        }
+    }
+
+    /// <summary>Writes Level2\LateralMovement.svg and opens it full size in the browser (hover a line for its evidence).</summary>
+    private void OpenGraph()
+    {
+        if (_graph == null || _loadedFor == null) return;
+        var p = Path.Combine(_loadedFor, CaseFinisher.LateralSvgFile);
+        try
+        {
+            File.WriteAllText(p, _graph.ToSvg(), new UTF8Encoding(false));
+            Process.Start(new ProcessStartInfo(p) { UseShellExecute = true });
+            StatusText = $"Opened {p}";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"The drawing couldn't be opened: {ex.Message}";
         }
     }
 }

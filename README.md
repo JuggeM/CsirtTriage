@@ -42,6 +42,7 @@ CaseFolder\
     ├── CaseSummary.txt         hosts ranked, lateral movement, sources logging on to several hosts, IOCs across hosts, case timeline
     ├── CaseFindings.csv        every collection's findings in one file (Timeline Explorer)
     ├── CaseReport.html/.json   case report and your edits to it
+    ├── LateralMovement.svg     drawing of lateral movement, one colour per link type (open in a browser, hover a line)
     ├── CaseTracker.xlsx        critical and high findings as case tracker rows: sheet Hosts (UAC and KAPE), sheet M365
     ├── iocs_discovered.txt     indicators found in findings that are not in iocs.txt yet
     ├── _previous\              earlier results of re-analysed collections
@@ -79,7 +80,7 @@ Windows collections are processed by your ORC script (ORC → KAPE `!EZParser` �
 5. **Run**: each collection is its own job with its own status and progress in the table, and its own cancel button; one failing does not stop the others. The **Run log** can be filtered per collection. When the jobs are done, the case-wide steps run once: host IPs learned from other hosts, IOC search, case summary, case tracker, discovered IOCs.
 
 **Host IPs.** A Windows host's IPs come from its registry (network interfaces). When that is missing, they are worked out from its event logs: logons where the client name is the host itself (4624, 4778), its own machine account's Kerberos requests and network logons, and Sysmon 3 connections it made. Across the case, a host still without an IP gets the address other hosts saw its machine account use, typically a domain controller's Kerberos events (4768/4769 for `NAME$`); RDP logons to it from that address are then reported as likely tunnelled. The run log and `host.txt` (`IpSource=`) say where each IP came from.
-6. **Findings**: every collection's findings in one grid, filtered by severity, host, source and text. **Case report**: likelihood per finding, bottom line, export to HTML, Word or RTF.
+6. **Findings**: every collection's findings in one grid, filtered by severity, host, source and text. **Case report**: likelihood per finding, bottom line, export to HTML, Word or RTF. Under *Hosts and collections* is a drawing of the lateral movement: case hosts (and outside sources that logged on to two or more of them, or are on the IOC list) left to right in the order they were reached, each arrow coloured by how: RDP (interactive), SSH, network logon, admin share, remote execution, file copy, explicit credentials, cloud sign-in. The label is the time of the first link; hover an arrow for the user and evidence. The same drawing is in the HTML, Word and RTF exports and in `Level2\LateralMovement.svg`.
 
 ### Headless
 

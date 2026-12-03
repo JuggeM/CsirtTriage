@@ -142,6 +142,11 @@ namespace CsirtTriage.Core.Reporting
         public List<ReportHost> Hosts { get; init; } = new();
         public List<ReportFinding> Findings { get; init; } = new();
         public List<CaseSummary.LateralLink> Lateral { get; init; } = new();
+        /// <summary>Sources outside the case that logged on to several case hosts (or are case IOCs).</summary>
+        public List<LateralGraph.EntryLink> Entries { get; init; } = new();
+        /// <summary>The lateral movement drawing, laid out once for every export.</summary>
+        public LateralGraph Graph => _graph ??= LateralGraph.Build(Hosts.Select(h => (h.Host, h.Kind, string.Join(",", h.Ips))), Lateral, Entries);
+        private LateralGraph? _graph;
         /// <summary>Hits from the analyst's case IOC list (iocs.txt).</summary>
         public List<ReportIoc> CaseIocHits { get; init; } = new();
         public bool CaseIocsSearched { get; init; }
@@ -353,6 +358,8 @@ namespace CsirtTriage.Core.Reporting
                     .OrderByDescending(h => h.Critical).ThenByDescending(h => h.High).ThenBy(h => h.Host).ToList(),
                 Findings = findings,
                 Lateral = lateral,
+                Entries = LateralGraph.FindEntries(hosts,
+                    caseIocs.Select(i => i.Value).ToHashSet(StringComparer.OrdinalIgnoreCase)),
                 CaseIocHits = caseIocs,
                 CaseIocsSearched = searched,
                 SharedIocs = sharedIocs,
@@ -798,11 +805,19 @@ namespace CsirtTriage.Core.Reporting
             }
 
             // Lateral movement
+            if (data.Lateral.Count > 0 || data.Entries.Count > 0)
+            {
+                sb.Append("<h2>Lateral movement between case hosts</h2>");
+                // The drawing: colour per link type, hover a line for its evidence
+                sb.Append("<div class=\"graph\">").Append(data.Graph.ToSvg()).Append("</div>");
+            }
             if (data.Lateral.Count > 0)
             {
-                sb.Append("<h2>Lateral movement between case hosts</h2><table><thead><tr><th>From</th><th>To</th><th>Evidence</th><th>Source</th></tr></thead><tbody>");
+                sb.Append("<table><thead><tr><th>From</th><th>To</th><th>Type</th><th>Evidence</th><th>Source</th></tr></thead><tbody>");
                 foreach (var l in data.Lateral)
-                    sb.Append($"<tr><td class=\"mono\">{E(l.From)}</td><td>{HostCell(l.To)}</td><td>{E(l.Evidence == null ? "" : SplitTitle(l.Evidence.Text).Title)}" +
+                    sb.Append($"<tr><td class=\"mono\">{E(l.From)}</td><td>{HostCell(l.To)}</td>" +
+                              $"<td class=\"nowrap\"><span class=\"swatch\" style=\"background:{LinkKinds.Style(l.Kind).Color}\"></span>{E(l.Kind)}</td>" +
+                              $"<td>{E(l.Evidence == null ? "" : SplitTitle(l.Evidence.Text).Title)}" +
                               $"{(l.Evidence?.TimeUtc is DateTime t ? $" <span class=\"muted\">{t:yyyy-MM-dd HH:mm:ss}</span>" : "")}</td><td class=\"muted\">{E(l.Evidence?.Source)}</td></tr>");
                 sb.Append("</tbody></table>");
             }
@@ -881,6 +896,10 @@ header{display:flex;justify-content:space-between;align-items:flex-start;gap:16p
 .meta{margin:0;font-size:13px;color:var(--faint)}
 .tags{display:flex;gap:6px;flex-wrap:wrap}
 .pill{display:inline-block;font-size:12px;padding:2px 9px;border-radius:6px;white-space:nowrap;line-height:1.6}
+.graph{overflow-x:auto;margin:8px 0 14px;border:1px solid #e3e3e3;border-radius:8px;background:#fff}
+.graph svg{display:block;max-width:none}
+@media print{.graph svg{max-width:100%;height:auto}}
+.swatch{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .s-crit,.l-ac{background:var(--red-bg);color:var(--red)}
 .s-high,.l-hl{background:var(--amber-bg);color:var(--amber)}
 .l-lk{background:var(--blue-bg);color:var(--blue)}
