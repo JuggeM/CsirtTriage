@@ -157,6 +157,7 @@ All IPs and domains are from documentation ranges; nothing points at real system
 - [ ] Search ``203.0.113.45``: hits from Linux, Windows and M365 hosts.
 - [ ] Host ``corp.example`` and Source ``ENTRA-SIGNIN``: impossible travel, stolen session, MFA fatigue.
 - [ ] Host ``WS01``, search ``tunnel``: RDP from WS01's own address 10.10.1.21 and from loopback ("likely tunnelled"), plink -R, and a port proxy rule. Search ``gateway``: RDP from the default gateway 10.10.1.1 (port forward).
+- [ ] FS01 has no registry output, but the Hosts table shows IP 10.10.1.30: learned from DC01's Kerberos events for FS01$ (run log and ``Level2\ORC_Server_FS01_…\host.txt``). FS01 has "RDP logon for CORP\svc_sql from this host's own address 10.10.1.30 (IP learned from other hosts)".
 - [ ] Severity ``LOW``: every finding is shown (the default, MEDIUM, hides SUSPICIOUS and LOW).
 
 **Case summary (Level2\CaseSummary.txt)**

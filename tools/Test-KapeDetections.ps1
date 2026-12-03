@@ -64,6 +64,13 @@ Expect WS01 HIGH EVTX 'RDP logon for CORP\\scanner from the default gateway 10\.
 ExpectNone WS01 EVTX 'RDP logon .*LOCAL'
 ExpectNone WS01 EVTX 'RDP logon for CORP\\jdoe from (loopback|this host)'
 Expect WS01 'HIGH|CRITICAL' EVTX 'SSH port forwarding / tunnel'
+Expect FS01 HIGH EVTX 'RDP logon for CORP\\svc_sql from this host''s own address 10\.10\.1\.30 \(IP learned from other hosts\)'
+$fsInfo = Get-Content (Join-Path $processed 'ORC_Server_FS01_20261101_120000\host.txt') -Raw
+Check ($fsInfo -match 'IPs=10\.10\.1\.30' -and $fsInfo -match 'IpSource=10\.10\.1\.30=Kerberos 4768 / Kerberos 4769 for FS01\$ on DC01') "FS01 IP learned from DC01's Kerberos events ($(($fsInfo -split "`n" | Where-Object { $_ -like 'IpSource=*' })))"
+$dcInfo = Get-Content (Join-Path $processed 'DC01\host.txt') -Raw
+Check ($dcInfo -match 'IPs=10\.10\.1\.10' -and $dcInfo -match 'with client name DC01') "DC01 IP from its own logons ($(($dcInfo -split "`n" | Where-Object { $_ -like 'IpSource=*' })))"
+$wsInfo = Get-Content (Join-Path $processed 'WS01\host.txt') -Raw
+Check ($wsInfo -match 'IPs=10\.10\.1\.21\s' -and $wsInfo -match '10\.10\.1\.21=registry') 'WS01 IP from the registry, nothing added'
 Expect WS01 HIGH REGISTRY 'Port proxy rule: connections to 0\.0\.0\.0/3390 are forwarded to 10\.10\.1\.21/3389'
 Expect WS01 CRITICAL PREFETCH 'MIMIKATZ'
 Expect WS01 CRITICAL USNJRNL 'File deleted: mimikatz'

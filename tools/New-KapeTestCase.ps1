@@ -330,6 +330,9 @@ Write-Csv @(
 
 # Webshell on FS01's intranet site: IIS worker runs recon commands
 $ev += Ev $d0.AddMinutes(-30) 4688 'Security' $SecProv $fs ([ordered]@{ SubjectUserName = 'FS01$'; NewProcessName = 'C:\Windows\System32\cmd.exe'; CommandLine = 'cmd.exe /c whoami'; ParentProcessName = 'C:\Windows\System32\inetsrv\w3wp.exe' })
+# FS01 has no registry output, so its IP is unknown to its own analysis; DC01's Kerberos events
+# for FS01$ give it 10.10.1.30, and then this RDP logon from 10.10.1.30 is RDP from FS01 itself
+$ev += Ev $tL.AddMinutes(20) 1149 'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational' 'Microsoft-Windows-TerminalServices-RemoteConnectionManager' $fs $null @{ EventXML = [ordered]@{ Param1 = 'svc_sql'; Param2 = 'CORP'; Param3 = '10.10.1.30' } }
 Write-Csv $ev (Join-Path $fsRoot "EventLogs\${ts}_EvtxECmd_Output.csv")
 $mft = @()
 1..25 | ForEach-Object { $mft += Mft ".\Shares\Finance\Dept$_" 'README_RESTORE_FILES.txt' 1200 $tL.AddMinutes(5).AddSeconds($_) }
@@ -379,6 +382,15 @@ $dcRoot = Join-Path $kape 'DC01\2026-11-02T101010'
 $dc = 'DC01.corp.local'
 $ev = @()
 $ev += Logon $tIn.AddMinutes(15) $dc 'jdoe' '3' '10.10.1.21' 'WS01'
+# Machine accounts asking for Kerberos tickets: FS01$ from 10.10.1.30 (FS01's only known IP), WS01$
+# from 10.10.1.21; a network logon from DC01 itself (client name DC01) gives DC01's own IP
+1..3 | ForEach-Object {
+    $ev += Ev $d0.AddHours(-$_) 4768 'Security' $SecProv $dc ([ordered]@{ TargetUserName = 'FS01$'; TargetDomainName = 'CORP'; IpAddress = '::ffff:10.10.1.30'; Status = '0x0' })
+    $ev += Ev $d0.AddHours(-$_).AddSeconds(1) 4769 'Security' $SecProv $dc ([ordered]@{ TargetUserName = 'FS01$@CORP.LOCAL'; ServiceName = 'DC01$'; TicketEncryptionType = '0x12'; IpAddress = '::ffff:10.10.1.30'; Status = '0x0' })
+    $ev += Ev $d0.AddHours(-$_).AddSeconds(2) 4768 'Security' $SecProv $dc ([ordered]@{ TargetUserName = 'WS01$'; TargetDomainName = 'CORP'; IpAddress = '::ffff:10.10.1.21'; Status = '0x0' })
+}
+$ev += Logon $d0.AddHours(-2) $dc 'DC01$' '3' '10.10.1.10' 'DC01'
+$ev += Logon $d0.AddHours(-2).AddSeconds(5) $dc 'svc_monitor' '3' '10.10.1.10' 'DC01'
 # Password spray from WS01: 12 accounts, 2 tries each; 6 of them lock out
 1..12 | ForEach-Object {
     $u = 'user{0:D2}' -f $_

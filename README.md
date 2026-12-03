@@ -51,7 +51,8 @@ CaseFolder\
         ├── IocHits.csv             case IOC hits in this collection
         ├── Logons.csv              inbound logons by source (SSH, RDP, network, admin shares)
         ├── Sessions.csv            logon sessions with start, end and duration
-        ├── host.txt                host name, IPs, collection type and source folder
+        ├── host.txt                host name, IPs and where each was learned, collection type and source folder
+        ├── KAPE only: MachineIps.csv (IPs machine accounts NAME$ used in this host's logs, for the case-wide IP step)
         └── UAC only: Sessions_Full.csv (every session type), Sha1Candidates.csv (executables worth a hash lookup),
             DockerContainers.csv
 ```
@@ -75,7 +76,9 @@ Windows collections are processed by your ORC script (ORC → KAPE `!EZParser` �
 2. **Sources** (optional): switch UAC parsers or KAPE modules off. All are on by default.
 3. **Settings** (optional): how many collections run at the same time (default: half the cores, at most 4), how many archives are extracted at once (default 1), a date range, detection thresholds, keywords, whitelists and the KAPE rules file.
 4. **IOCs** (optional): paste indicators from the ticket or threat intel. One list for the whole case.
-5. **Run**: each collection is its own job with its own status and progress in the table, and its own cancel button; one failing does not stop the others. The **Run log** can be filtered per collection. When the jobs are done, the case-wide steps run once: IOC search, case summary, case tracker, discovered IOCs.
+5. **Run**: each collection is its own job with its own status and progress in the table, and its own cancel button; one failing does not stop the others. The **Run log** can be filtered per collection. When the jobs are done, the case-wide steps run once: host IPs learned from other hosts, IOC search, case summary, case tracker, discovered IOCs.
+
+**Host IPs.** A Windows host's IPs come from its registry (network interfaces). When that is missing, they are worked out from its event logs: logons where the client name is the host itself (4624, 4778), its own machine account's Kerberos requests and network logons, and Sysmon 3 connections it made. Across the case, a host still without an IP gets the address other hosts saw its machine account use, typically a domain controller's Kerberos events (4768/4769 for `NAME$`); RDP logons to it from that address are then reported as likely tunnelled. The run log and `host.txt` (`IpSource=`) say where each IP came from.
 6. **Findings**: every collection's findings in one grid, filtered by severity, host, source and text. **Case report**: likelihood per finding, bottom line, export to HTML, Word or RTF.
 
 ### Headless

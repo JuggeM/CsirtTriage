@@ -21,7 +21,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
     private static readonly HashSet<int> Interesting = new()
     {
         // Security
-        1102, 4624, 4625, 4634, 4647, 4648, 4740, 4662, 4688, 4697, 4698, 4719, 4720, 4722, 4724, 4726, 4728, 4732, 4741, 4742, 4756, 4769, 4771, 4776, 4781, 5136, 5140, 5145,
+        1102, 4624, 4625, 4634, 4647, 4648, 4740, 4662, 4688, 4697, 4698, 4719, 4720, 4722, 4724, 4726, 4728, 4732, 4741, 4742, 4756, 4768, 4769, 4771, 4776, 4778, 4781, 5136, 5140, 5145,
         // System
         104, 7045,
         // RDP
@@ -47,6 +47,11 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
     private readonly List<(string User, string Caller, DateTime? Time)> _lockouts = new();
     private readonly Dictionary<string, (int Count, DateTime? First, DateTime? Last, HashSet<string> Users)> _failures = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(string Src, string User, DateTime? Time, string Type)> _successes = new();
+    // Client name → IP pairs (4624 WorkstationName/IpAddress, 4778 ClientName/ClientAddress): where the
+    // client name is this host's own name, the IP is this host's own address
+    private readonly Dictionary<(string Client, string Ip), (int Count, string Via)> _clientIps = new();
+    // Sysmon 3 connections this host initiated: SourceIp is one of its own addresses
+    private readonly HashSet<string> _sysmonSourceIps = new(StringComparer.OrdinalIgnoreCase);
     // Every RDP logon with its source, loopback included, checked against the host's own addresses at the end
     private readonly List<(string User, string Ip, string Client, string Via, DateTime? Time, string Artifact)> _rdpSources = new();
     private readonly Dictionary<string, (HashSet<string> Services, DateTime? First, DateTime? Last)> _rc4Tickets = new(StringComparer.OrdinalIgnoreCase);
@@ -127,7 +132,16 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
                     Add(e, Severity.Critical, "Security log cleared",
                         $"Security event log cleared by {FirstNonEmpty(e.D("SubjectUserName"), "unknown user")}");
                     return;
-                case 4769: Kerberos(e); return;
+                case 4769:
+                    ctx.SeeMachineIp(e.D("TargetUserName"), StripIpPrefix(e.D("IpAddress")), "Kerberos 4769", e.Time);
+                    Kerberos(e);
+                    return;
+                case 4768:
+                    ctx.SeeMachineIp(e.D("TargetUserName"), StripIpPrefix(e.D("IpAddress")), "Kerberos 4768", e.Time);
+                    return;
+                case 4778:
+                    SeeClient(e.D("ClientName"), StripIpPrefix(e.D("ClientAddress")), "4778");
+                    return;
                 case 4740:
                     _lockouts.Add((e.D("TargetUserName"), FirstNonEmpty(e.D("TargetDomainName"), e.D("CallerComputerName")), e.Time));
                     return;
@@ -257,6 +271,11 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
     // ── Logons ───────────────────────────────────────────────────────
     private void Logon(Ev e, AnalysisContext ctx)
     {
+        // Where the host's own IP and other machines' IPs can be learned from, before any filtering
+        var srcIp = StripIpPrefix(e.D("IpAddress"));
+        SeeClient(e.D("WorkstationName"), srcIp, "4624");
+        if (e.D("LogonType") == "3") ctx.SeeMachineIp(e.D("TargetUserName"), srcIp, "4624 type 3", e.Time);
+
         var user = e.D("TargetUserName");
         if (user.EndsWith("$") || user is "ANONYMOUS LOGON" or "SYSTEM" or "LOCAL SERVICE" or "NETWORK SERVICE" or "DWM-1" or "UMFD-0" or "UMFD-1") return;
         var type = e.D("LogonType");
@@ -766,6 +785,9 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
                 break;
             case 3:
             {
+                if (e.D("Initiated").Equals("true", StringComparison.OrdinalIgnoreCase)
+                    && AnalysisContext.IsHostIpCandidate(e.D("SourceIp")))
+                    _sysmonSourceIps.Add(e.D("SourceIp"));
                 var ip = e.D("DestinationIp");
                 var image = e.D("Image");
                 if (!DetectionRules.IsExternalIp(ip)) break;
@@ -876,6 +898,33 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
         }
     }
 
+    private void SeeClient(string client, string ip, string via)
+    {
+        client = (client ?? "").Trim();
+        if (client.Length == 0 || client == "-" || !AnalysisContext.IsHostIpCandidate(ip)) return;
+        var key = (client.ToUpperInvariant(), ip);
+        _clientIps[key] = _clientIps.TryGetValue(key, out var c) ? (c.Count + 1, c.Via) : (1, via);
+    }
+
+    /// <summary>
+    /// The host's own IPs from its event logs, for hosts whose registry output is missing or
+    /// out of date: logons where the client name is the host's own name, its own machine
+    /// account's Kerberos requests and network logons, and Sysmon 3 connections it made.
+    /// </summary>
+    private void LearnOwnIps(AnalysisContext ctx)
+    {
+        var host = ShortName(ctx.BestHostname);
+        if (host.Length == 0) return;
+        foreach (var ((client, ip), c) in _clientIps.OrderByDescending(kv => kv.Value.Count))
+            if (ShortName(client).Equals(host, StringComparison.OrdinalIgnoreCase))
+                ctx.AddHostIp(ip, $"{c.Via} with client name {ShortName(client)} ({c.Count}×)");
+        if (ctx.MachineIps.TryGetValue(host, out var own))
+            foreach (var (ip, s) in own.OrderByDescending(kv => kv.Value.Count))
+                ctx.AddHostIp(ip, $"own machine account {host}$ ({string.Join(", ", s.Via)}, {s.Count}×)");
+        foreach (var ip in _sysmonSourceIps)
+            ctx.AddHostIp(ip, "Sysmon 3 outgoing connections");
+    }
+
     private static string ShortName(string n)
     {
         n = (n ?? "").Trim().TrimStart('\\');
@@ -887,6 +936,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
     public void Complete(AnalysisContext ctx)
     {
         FlushGroupAdds();
+        LearnOwnIps(ctx);
         RdpFromSelf(ctx);
         int threshold = Math.Max(1, ctx.Config.BruteForceThreshold);
         foreach (var (src, f) in _failures)

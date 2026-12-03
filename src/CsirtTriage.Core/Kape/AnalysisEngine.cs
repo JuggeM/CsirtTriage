@@ -128,11 +128,15 @@ public sealed class AnalysisEngine
 
         var hostname = ctx.HostnameVotes.OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault()
                        ?? KapeDiscovery.HostFromFolderName(host.Name) ?? host.Name.ToUpperInvariant();
-        _log($"[{host.Name}] Hostname: {hostname}" + (ctx.HostIps.Count > 0 ? $"   IP(s): {string.Join(", ", ctx.HostIps)}" : ""));
+        var ipSource = string.Join("; ", ctx.HostIps.Select(ip => $"{ip}={ctx.HostIpSources.GetValueOrDefault(ip, "?")}"));
+        _log($"[{host.Name}] Hostname: {hostname}" + (ctx.HostIps.Count > 0
+            ? $"   IP(s): {string.Join(", ", ctx.HostIps.Select(ip => $"{ip} ({ctx.HostIpSources.GetValueOrDefault(ip, "?")})"))}"
+            : "   IP: unknown (no registry interfaces, no logon from itself; the case-wide step may learn it from other hosts)"));
 
         var modules = analysers.Select(a => (a.Source, a.Module, a.Enabled(_config))).ToList();
-        HostReport.Write(outDir, new Case.CollectionInfo(hostname, host.Name, Case.CollectionKind.Kape, host.RootPath, "", ctx.HostIps.ToList()), ctx, modules,
+        HostReport.Write(outDir, new Case.CollectionInfo(hostname, host.Name, Case.CollectionKind.Kape, host.RootPath, "", ctx.HostIps.ToList(), ipSource), ctx, modules,
             _config.CaseName, _config.AnalystName);
+        Case.CaseHostIps.WriteMachineIps(outDir, ctx.MachineIps);
 
         int crit = ctx.Findings.Count(f => f.Severity == Severity.Critical), high = ctx.Findings.Count(f => f.Severity == Severity.High);
         _log($"[{host.Name}] {ctx.Findings.Count} finding(s): {crit} critical, {high} high — {sw.Elapsed:mm\\:ss}. QuickWins: {Path.Combine(outDir, HostReport.QuickWinsFile)}");

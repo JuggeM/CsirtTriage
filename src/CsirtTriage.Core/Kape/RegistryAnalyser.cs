@@ -60,7 +60,7 @@ public sealed class RegistryAnalyser : IArtifactAnalyser
             if (key.Contains(@"\Tcpip\Parameters\Interfaces", StringComparison.OrdinalIgnoreCase)
                 && Regex.IsMatch(name, @"^(IPAddress|DhcpIPAddress)$", RegexOptions.IgnoreCase))
                 foreach (Match m in Ipv4.Matches(data))
-                    if (DetectionRules.IsUsableIp(m.Value)) ctx.HostIps.Add(m.Value);
+                    ctx.AddHostIp(m.Value, "registry");
             if (key.Contains(@"\Tcpip\Parameters\Interfaces", StringComparison.OrdinalIgnoreCase)
                 && Regex.IsMatch(name, @"^(DefaultGateway|DhcpDefaultGateway)$", RegexOptions.IgnoreCase))
                 foreach (Match m in Ipv4.Matches(data))

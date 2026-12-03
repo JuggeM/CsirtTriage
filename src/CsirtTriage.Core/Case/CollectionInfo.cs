@@ -10,8 +10,9 @@ public enum CollectionKind { Uac, Kape, M365 }
 /// </summary>
 /// <param name="SourceRoot">KAPE: the host's module output folder. UAC: the extracted collection root. M365: the folder with the audit log CSVs.</param>
 /// <param name="ProcessedDir">UAC and M365: Processed\&lt;collection&gt; (normalised CSVs). KAPE: empty.</param>
+/// <param name="IpSource">How each IP was learned: "10.10.1.21=registry; 192.168.100.247=Kerberos 4769 for WS01$ on DC01".</param>
 public sealed record CollectionInfo(string Hostname, string Collection, CollectionKind Kind,
-                                    string SourceRoot, string ProcessedDir, IReadOnlyCollection<string> Ips)
+                                    string SourceRoot, string ProcessedDir, IReadOnlyCollection<string> Ips, string IpSource = "")
 {
     public const string FileName = "host.txt";
 
@@ -47,6 +48,7 @@ public sealed record CollectionInfo(string Hostname, string Collection, Collecti
           .Append("SourceRoot=").Append(ToStored(SourceRoot, caseDir)).Append('\n')
           .Append("ProcessedDir=").Append(ToStored(ProcessedDir, caseDir)).Append('\n')
           .Append("IPs=").Append(string.Join(",", Ips)).Append('\n');
+        if (IpSource.Length > 0) sb.Append("IpSource=").Append(IpSource.Replace('\n', ' ')).Append('\n');
         File.WriteAllText(Path.Combine(resultsDir, FileName), sb.ToString(), new UTF8Encoding(false));
     }
 
@@ -65,6 +67,7 @@ public sealed record CollectionInfo(string Hostname, string Collection, Collecti
             kv.GetValueOrDefault("Kind", "KAPE").ToUpperInvariant() switch { "UAC" => CollectionKind.Uac, "M365" => CollectionKind.M365, _ => CollectionKind.Kape },
             FromStored(kv.GetValueOrDefault("SourceRoot", kv.GetValueOrDefault("KapeRoot", "")), caseDir),
             FromStored(kv.GetValueOrDefault("ProcessedDir", ""), caseDir),
-            kv.GetValueOrDefault("IPs", "").Split(',', StringSplitOptions.RemoveEmptyEntries));
+            kv.GetValueOrDefault("IPs", "").Split(',', StringSplitOptions.RemoveEmptyEntries),
+            kv.GetValueOrDefault("IpSource", ""));
     }
 }

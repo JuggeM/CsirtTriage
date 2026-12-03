@@ -55,6 +55,14 @@ public sealed class SourceCoverage
 }
 
 /// <summary>State shared by all analysers while one host is processed.</summary>
+/// <summary>How often, when and through which events an IP was seen.</summary>
+public sealed class IpSighting
+{
+    public int Count;
+    public DateTime? First, Last;
+    public SortedSet<string> Via { get; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
 public sealed class AnalysisContext
 {
     public AnalyserConfig Config { get; }
@@ -73,6 +81,58 @@ public sealed class AnalysisContext
     public HashSet<string> HostIps { get; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Default gateway(s) from the registry: an RDP logon "from" the gateway means port forwarding/NAT.</summary>
     public HashSet<string> HostGateways { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How each host IP was learned ("registry", "4624 with client name WS01 (3×)", …).</summary>
+    public Dictionary<string, string> HostIpSources { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// IPs machine accounts (NAME$) were seen using in this host's logs: Kerberos 4768/4769 on a
+    /// domain controller, network logons 4624 type 3 on any host. Written to MachineIps.csv, so the
+    /// case-wide step can give a host without a known IP the address other hosts saw it use.
+    /// </summary>
+    public Dictionary<string, Dictionary<string, IpSighting>> MachineIps { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Adds an IP of this host, with how it was learned; ignores loopback, link-local and APIPA.</summary>
+    public void AddHostIp(string ip, string source)
+    {
+        ip = (ip ?? "").Trim();
+        if (!IsHostIpCandidate(ip)) return;
+        HostIps.Add(ip);
+        HostIpSources.TryAdd(ip, source);
+    }
+
+    /// <summary>A machine account (FS01$, CORP\FS01$, FS01$@CORP.LOCAL) seen using an IP.</summary>
+    public void SeeMachineIp(string account, string ip, string via, DateTime? time)
+    {
+        var name = MachineName(account);
+        ip = (ip ?? "").Trim();
+        if (name.Length == 0 || !IsHostIpCandidate(ip)) return;
+        if (!MachineIps.TryGetValue(name, out var byIp)) MachineIps[name] = byIp = new(StringComparer.OrdinalIgnoreCase);
+        if (!byIp.TryGetValue(ip, out var s)) byIp[ip] = s = new IpSighting();
+        s.Count++;
+        s.Via.Add(via);
+        if (time.HasValue)
+        {
+            if (s.First == null || time < s.First) s.First = time;
+            if (s.Last == null || time > s.Last) s.Last = time;
+        }
+    }
+
+    /// <summary>"FS01$@CORP.LOCAL", "CORP\FS01$", "FS01$" → "FS01"; "" when it isn't a machine account.</summary>
+    public static string MachineName(string account)
+    {
+        var a = (account ?? "").Trim();
+        var at = a.IndexOf('@');
+        if (at > 0) a = a[..at];
+        var bs = a.LastIndexOf('\\');
+        if (bs >= 0) a = a[(bs + 1)..];
+        return a.Length > 1 && a.EndsWith('$') ? a[..^1].ToUpperInvariant() : "";
+    }
+
+    /// <summary>An address a host can own: an IP, not loopback, unspecified, link-local or APIPA.</summary>
+    public static bool IsHostIpCandidate(string ip) =>
+        DetectionRules.IsUsableIp(ip) && !ip.StartsWith("127.") && !ip.StartsWith("169.254.")
+        && !ip.StartsWith("fe80:", StringComparison.OrdinalIgnoreCase) && !ip.StartsWith("::ffff:127.", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The hostname with the most votes, or "".</summary>
     public string BestHostname => HostnameVotes.OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault() ?? "";

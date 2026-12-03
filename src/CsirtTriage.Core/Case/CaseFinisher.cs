@@ -19,6 +19,9 @@ public static class CaseFinisher
     {
         var result = new Result(0, 0, 0, 0);
         if (!Directory.Exists(resultsRoot)) return result;
+        // Host IPs other hosts saw (a DC's Kerberos events for NAME$): before the summary and report use them
+        try { CaseHostIps.Learn(resultsRoot, log); }
+        catch (Exception ex) { log($"[WARN] Learning host IPs from other hosts failed: {ex.Message}"); }
         if (searchIocs) result = SearchIocs(caseFolder, resultsRoot, log, ct);
 
         string? summary = null;
