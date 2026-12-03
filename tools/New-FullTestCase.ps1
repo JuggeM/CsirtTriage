@@ -156,6 +156,7 @@ All IPs and domains are from documentation ranges; nothing points at real system
 - [ ] All collections' findings in one grid, critical first, by time.
 - [ ] Search ``203.0.113.45``: hits from Linux, Windows and M365 hosts.
 - [ ] Host ``corp.example`` and Source ``ENTRA-SIGNIN``: impossible travel, stolen session, MFA fatigue.
+- [ ] Host ``WS01``, search ``tunnel``: RDP from WS01's own address 10.10.1.21 and from loopback ("likely tunnelled"), plink -R, and a port proxy rule. Search ``gateway``: RDP from the default gateway 10.10.1.1 (port forward).
 - [ ] Severity ``LOW``: every finding is shown (the default, MEDIUM, hides SUSPICIOUS and LOW).
 
 **Case summary (Level2\CaseSummary.txt)**

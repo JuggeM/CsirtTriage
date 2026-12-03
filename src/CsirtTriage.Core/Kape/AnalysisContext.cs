@@ -71,6 +71,11 @@ public sealed class AnalysisContext
     public Dictionary<string, LogonRecord> Logons { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<LogonSession> Sessions { get; } = new();
     public HashSet<string> HostIps { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Default gateway(s) from the registry: an RDP logon "from" the gateway means port forwarding/NAT.</summary>
+    public HashSet<string> HostGateways { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The hostname with the most votes, or "".</summary>
+    public string BestHostname => HostnameVotes.OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault() ?? "";
 
     public AnalysisContext(AnalyserConfig config, string hostFolder, Action<string> log, CancellationToken ct)
     {

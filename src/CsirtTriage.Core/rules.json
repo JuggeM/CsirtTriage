@@ -885,6 +885,11 @@
       "severity": "High"
     },
     {
+      "pattern": "\\b(?:ssh|plink)(?:\\.exe)?['\"]?\\s(?:.*\\s)?-[A-Za-z]*[RLD]\\s*['\"]?(?:[\\w.\\[\\]:*-]+:)?\\d{1,5}\\b",
+      "label": "SSH port forwarding / tunnel (ssh or plink -R/-L/-D)",
+      "severity": "High"
+    },
+    {
       "pattern": "\\bnltest(\\.exe)?\\s+/(domain_trusts|dclist)",
       "label": "Domain discovery (nltest)",
       "severity": "Medium"

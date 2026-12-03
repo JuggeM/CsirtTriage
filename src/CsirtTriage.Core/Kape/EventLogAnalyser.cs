@@ -47,6 +47,8 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
     private readonly List<(string User, string Caller, DateTime? Time)> _lockouts = new();
     private readonly Dictionary<string, (int Count, DateTime? First, DateTime? Last, HashSet<string> Users)> _failures = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(string Src, string User, DateTime? Time, string Type)> _successes = new();
+    // Every RDP logon with its source, loopback included, checked against the host's own addresses at the end
+    private readonly List<(string User, string Ip, string Client, string Via, DateTime? Time, string Artifact)> _rdpSources = new();
     private readonly Dictionary<string, (HashSet<string> Services, DateTime? First, DateTime? Last)> _rc4Tickets = new(StringComparer.OrdinalIgnoreCase);
 
     public void Analyse(string csvPath, AnalysisContext ctx)
@@ -149,6 +151,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
         if (e.Is("RemoteConnectionManager") && e.Id == 1149)
         {
             var user = Acct(e.D("Param2"), e.D("Param1"));
+            if (e.D("Param3").Length > 0) _rdpSources.Add((user, e.D("Param3").Trim(), "", "RDP 1149", e.Time, e.Artifact));
             Rdp(e, ctx, user, e.D("Param3"), "RDP 1149");
             return;
         }
@@ -157,6 +160,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
             RdpSession(e);
             if (e.Id is 23 or 24) return;
             var addr = e.D("Address");
+            if (e.Id is 21 or 25 && addr.Length > 0) _rdpSources.Add((e.D("User"), addr.Trim(), "", e.Id == 21 ? "RDP 21" : "RDP 25", e.Time, e.Artifact));
             if (!DetectionRules.IsUsableIp(addr)) return;
             Rdp(e, ctx, e.D("User"), addr, e.Id == 21 ? "RDP 21" : "RDP 25");
             return;
@@ -278,6 +282,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
         switch (type)
         {
             case "10":
+                if (ip.Length > 0 && ip != "-") _rdpSources.Add((acct, ip.Trim(), ws is "-" ? "" : ws, "4624 type 10", e.Time, e.Artifact));
                 Rdp(e, ctx, acct, ip, null);
                 break;
             case "3" when external:
@@ -835,10 +840,54 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
         }
     }
 
+    /// <summary>
+    /// RDP logons whose source is this host itself (loopback, one of its own IPs, or a
+    /// client name equal to its own name) or its default gateway. From itself: the RDP
+    /// connection came through a tunnel or port proxy on the host (plink/ssh -R, ngrok,
+    /// chisel, netsh portproxy), which hides the real source. From the gateway: RDP is
+    /// port-forwarded through NAT, so the real (often external) source is hidden too.
+    /// </summary>
+    private void RdpFromSelf(AnalysisContext ctx)
+    {
+        if (_rdpSources.Count == 0) return;
+        var hostname = ShortName(ctx.BestHostname);
+        foreach (var r in _rdpSources)
+        {
+            var ip = StripIpPrefix(r.Ip);
+            bool loopback = ip.StartsWith("127.") || ip is "::1" or "0:0:0:0:0:0:0:1";
+            bool ownIp = ctx.HostIps.Contains(ip);
+            bool ownName = hostname.Length > 0 && r.Client.Length > 0 && ShortName(r.Client).Equals(hostname, StringComparison.OrdinalIgnoreCase)
+                           && DetectionRules.IsUsableIp(ip);
+            bool gateway = ctx.HostGateways.Contains(ip) && !ownIp;
+            if (!loopback && !ownIp && !ownName && !gateway) continue;
+
+            var user = FirstNonEmpty(r.User, "unknown user");
+            if (gateway)
+                _agg.Add($"rdp-gw|{user.ToLowerInvariant()}|{ip}", Severity.High, r.Time, Source, "RDP logon from the default gateway",
+                    $"RDP logon for {user} from the default gateway {ip}: RDP is port-forwarded through NAT, the real source is hidden",
+                    "Check the router/firewall for a port forward to 3389 and its logs for the real source. Expect internet-facing RDP.", r.Artifact);
+            else
+                _agg.Add($"rdp-self|{user.ToLowerInvariant()}|{ip}", Severity.High, r.Time, Source, "RDP logon from this host itself",
+                    $"RDP logon for {user} from {(loopback ? "loopback " : "this host's own address ")}{ip}" +
+                    (ownName && !ownIp && !loopback ? $" (client name {r.Client} is this host)" : "") +
+                    ": likely tunnelled (plink/ssh -R, ngrok, chisel, netsh portproxy), the real source is hidden",
+                    "Look for a tunnel tool or port proxy running at this time (Prefetch, Amcache, 4688, PortProxy registry key) and its outgoing connection; " +
+                    "an RD Gateway on this host or an admin testing mstsc to itself are the innocent explanations.", r.Artifact);
+        }
+    }
+
+    private static string ShortName(string n)
+    {
+        n = (n ?? "").Trim().TrimStart('\\');
+        var dot = n.IndexOf('.');
+        return dot > 0 ? n[..dot] : n;
+    }
+
     // ── Completion: brute force, kerberoasting, flush aggregates ─────
     public void Complete(AnalysisContext ctx)
     {
         FlushGroupAdds();
+        RdpFromSelf(ctx);
         int threshold = Math.Max(1, ctx.Config.BruteForceThreshold);
         foreach (var (src, f) in _failures)
         {

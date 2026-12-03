@@ -61,6 +61,18 @@ public sealed class RegistryAnalyser : IArtifactAnalyser
                 && Regex.IsMatch(name, @"^(IPAddress|DhcpIPAddress)$", RegexOptions.IgnoreCase))
                 foreach (Match m in Ipv4.Matches(data))
                     if (DetectionRules.IsUsableIp(m.Value)) ctx.HostIps.Add(m.Value);
+            if (key.Contains(@"\Tcpip\Parameters\Interfaces", StringComparison.OrdinalIgnoreCase)
+                && Regex.IsMatch(name, @"^(DefaultGateway|DhcpDefaultGateway)$", RegexOptions.IgnoreCase))
+                foreach (Match m in Ipv4.Matches(data))
+                    if (DetectionRules.IsUsableIp(m.Value)) ctx.HostGateways.Add(m.Value);
+
+            // netsh interface portproxy: a listener on this host forwarding to another address and port
+            if (Regex.IsMatch(key, @"\\Services\\PortProxy\\v[46]tov[46]\\(?:tcp|udp)$", RegexOptions.IgnoreCase) && name.Length > 0)
+            {
+                _agg.Add($"portproxy|{key}|{name}", Severity.High, t, Source, "Port proxy rule",
+                    $"Port proxy rule: connections to {name} are forwarded to {data}{deleted} (netsh portproxy: tunnelling or hiding RDP)", key, hive);
+                continue;
+            }
 
             // Defender exclusions
             if (key.Contains(@"\Windows Defender\Exclusions\", StringComparison.OrdinalIgnoreCase) && name.Length > 0)
