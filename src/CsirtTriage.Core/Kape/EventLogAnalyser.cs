@@ -272,8 +272,9 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
     private void Logon(Ev e, AnalysisContext ctx)
     {
         // Where the host's own IP and other machines' IPs can be learned from, before any filtering
+        // (Not WorkstationName: on RDP and NLA logons it is often this host's own name, with the
+        // real client's IP, so it says nothing about which IP is this host's.)
         var srcIp = StripIpPrefix(e.D("IpAddress"));
-        SeeClient(e.D("WorkstationName"), srcIp, "4624");
         if (e.D("LogonType") == "3") ctx.SeeMachineIp(e.D("TargetUserName"), srcIp, "4624 type 3", e.Time);
 
         var user = e.D("TargetUserName");
@@ -301,7 +302,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
         switch (type)
         {
             case "10":
-                if (ip.Length > 0 && ip != "-") _rdpSources.Add((acct, ip.Trim(), ws is "-" ? "" : ws, "4624 type 10", e.Time, e.Artifact));
+                if (ip.Length > 0 && ip != "-") _rdpSources.Add((acct, ip.Trim(), "", "4624 type 10", e.Time, e.Artifact));   // WorkstationName may be this host: not a client name
                 Rdp(e, ctx, acct, ip, null);
                 break;
             case "3" when external:
@@ -911,18 +912,34 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
     /// out of date: logons where the client name is the host's own name, its own machine
     /// account's Kerberos requests and network logons, and Sysmon 3 connections it made.
     /// </summary>
+    public const int MaxLearnedIps = 3;
+
     private void LearnOwnIps(AnalysisContext ctx)
     {
         var host = ShortName(ctx.BestHostname);
         if (host.Length == 0) return;
-        foreach (var ((client, ip), c) in _clientIps.OrderByDescending(kv => kv.Value.Count))
-            if (ShortName(client).Equals(host, StringComparison.OrdinalIgnoreCase))
+        // A host has one or two addresses (a few over time). A source that gives more than
+        // MaxLearnedIps is seeing clients, not this host, and is not used.
+        var byName = _clientIps.Where(kv => ShortName(kv.Key.Client).Equals(host, StringComparison.OrdinalIgnoreCase))
+                               .OrderByDescending(kv => kv.Value.Count).ToList();
+        if (byName.Count > MaxLearnedIps)
+            ctx.Log($"[WARN] {host}: {byName.Count} IPs with client name {host} (4778): not used as this host's IP");
+        else
+            foreach (var ((client, ip), c) in byName)
                 ctx.AddHostIp(ip, $"{c.Via} with client name {ShortName(client)} ({c.Count}×)");
         if (ctx.MachineIps.TryGetValue(host, out var own))
-            foreach (var (ip, s) in own.OrderByDescending(kv => kv.Value.Count))
-                ctx.AddHostIp(ip, $"own machine account {host}$ ({string.Join(", ", s.Via)}, {s.Count}×)");
-        foreach (var ip in _sysmonSourceIps)
-            ctx.AddHostIp(ip, "Sysmon 3 outgoing connections");
+        {
+            if (own.Count > MaxLearnedIps)
+                ctx.Log($"[WARN] {host}: own machine account {host}$ seen from {own.Count} IPs: not used as this host's IP");
+            else
+                foreach (var (ip, s) in own.OrderByDescending(kv => kv.Value.Count))
+                    ctx.AddHostIp(ip, $"own machine account {host}$ ({string.Join(", ", s.Via)}, {s.Count}×)");
+        }
+        if (_sysmonSourceIps.Count > MaxLearnedIps)
+            ctx.Log($"[WARN] {host}: Sysmon 3 outgoing connections from {_sysmonSourceIps.Count} source IPs: not used as this host's IP");
+        else
+            foreach (var ip in _sysmonSourceIps)
+                ctx.AddHostIp(ip, "Sysmon 3 outgoing connections");
     }
 
     private static string ShortName(string n)

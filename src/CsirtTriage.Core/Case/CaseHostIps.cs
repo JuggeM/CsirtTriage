@@ -66,6 +66,12 @@ public static class CaseHostIps
                     .Select(o => $"{string.Join(" / ", o.Select(s => s.Via).Distinct())} for {name}$ on {o.Key} ({o.Sum(s => s.Count)}×)"))))
                 .ToList();
             if (found.Count == 0) continue;
+            if (found.Count > Kape.EventLogAnalyser.MaxLearnedIps)
+            {
+                // A host has one or two addresses: this many means the sightings aren't this host
+                log($"[WARN] {info.Collection}: {name}$ seen from {found.Count} IPs on other hosts: not used as its IP");
+                continue;
+            }
 
             var ips = info.Ips.Concat(found.Select(f => f.Ip)).ToList();
             var source = string.Join("; ", new[] { info.IpSource }.Concat(found.Select(f => $"{f.Ip}={f.Source}")).Where(s => s.Length > 0));

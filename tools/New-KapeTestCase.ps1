@@ -383,7 +383,7 @@ $dc = 'DC01.corp.local'
 $ev = @()
 $ev += Logon $tIn.AddMinutes(15) $dc 'jdoe' '3' '10.10.1.21' 'WS01'
 # Machine accounts asking for Kerberos tickets: FS01$ from 10.10.1.30 (FS01's only known IP), WS01$
-# from 10.10.1.21; a network logon from DC01 itself (client name DC01) gives DC01's own IP
+# from 10.10.1.21; DC01's own machine account logging on from 10.10.1.10 gives DC01's own IP
 1..3 | ForEach-Object {
     $ev += Ev $d0.AddHours(-$_) 4768 'Security' $SecProv $dc ([ordered]@{ TargetUserName = 'FS01$'; TargetDomainName = 'CORP'; IpAddress = '::ffff:10.10.1.30'; Status = '0x0' })
     $ev += Ev $d0.AddHours(-$_).AddSeconds(1) 4769 'Security' $SecProv $dc ([ordered]@{ TargetUserName = 'FS01$@CORP.LOCAL'; ServiceName = 'DC01$'; TicketEncryptionType = '0x12'; IpAddress = '::ffff:10.10.1.30'; Status = '0x0' })
@@ -391,6 +391,12 @@ $ev += Logon $tIn.AddMinutes(15) $dc 'jdoe' '3' '10.10.1.21' 'WS01'
 }
 $ev += Logon $d0.AddHours(-2) $dc 'DC01$' '3' '10.10.1.10' 'DC01'
 $ev += Logon $d0.AddHours(-2).AddSeconds(5) $dc 'svc_monitor' '3' '10.10.1.10' 'DC01'
+# RDP to DC01 from five admin jump hosts, with WorkstationName DC01 (as Windows often writes on
+# RDP/NLA logons): the IPs are clients, not DC01's, and none is "RDP from this host itself"
+1..5 | ForEach-Object {
+    $ev += Logon $d0.AddHours(-3).AddMinutes($_) $dc 'adm_ops' '10' "10.10.9.$(50 + $_)" 'DC01' ('0x9A0{0}' -f $_)
+    $ev += Logon $d0.AddHours(-3).AddMinutes($_).AddSeconds(-1) $dc 'adm_ops' '3' "10.10.9.$(50 + $_)" 'DC01'
+}
 # Password spray from WS01: 12 accounts, 2 tries each; 6 of them lock out
 1..12 | ForEach-Object {
     $u = 'user{0:D2}' -f $_
