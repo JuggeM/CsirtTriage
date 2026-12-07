@@ -66,6 +66,7 @@ public class AnalyserConfig
     public bool AnalyseSigma { get; set; } = true;
     public bool AnalyseBrowser { get; set; } = true;
     public bool AnalysePowerShellHistory { get; set; } = true;
+    public bool AnalyseScriptFiles { get; set; } = true;
     public bool AnalyseWebLogs { get; set; } = true;
 
     // ── Detection ────────────────────────────────────────────────────

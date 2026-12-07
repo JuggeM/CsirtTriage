@@ -82,6 +82,7 @@ namespace CsirtTriage.Core.Uac
             Run(findings, () => AnalyzePreload(baseDir, sysRoot));
             Run(findings, () => AnalyzeAccounts(sysRoot));
             Run(findings, () => AnalyzeHiddenPaths(baseDir));
+            Run(findings, () => AnalyzeScripts(sysRoot));
             return findings;
         }
 
@@ -474,6 +475,89 @@ namespace CsirtTriage.Core.Uac
                     $"[LIVE] [SUSPICIOUS] {staged.Count} hidden {label}(s) in /tmp, /dev/shm or /var/tmp: {sample}"));
             }
             return results;
+        }
+
+        // ── Script files ([root]/tmp, /var/tmp, /dev/shm, hidden scripts in home folders) ──
+        private static readonly System.Text.RegularExpressions.Regex ScriptName = new(
+            @"\.(sh|bash|py|pl|php|rb|ps1)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>
+        /// Scripts UAC collected in staging folders: every line is classified like a shell
+        /// history line, after decoding (base64, python -c exec(b64decode …), rot13, hex).
+        /// Nothing is executed.
+        /// </summary>
+        private static IEnumerable<(string, string)> AnalyzeScripts(string? sysRoot)
+        {
+            var results = new List<(string, string)>();
+            if (sysRoot == null) return results;
+            foreach (var file in ScriptFiles(sysRoot))
+            {
+                FileInfo fi;
+                try { fi = new FileInfo(file); } catch { continue; }
+                if (fi.Length == 0 || fi.Length > Kape.ScriptFileAnalyser.MaxBytes) continue;
+                var text = Kape.ScriptFileAnalyser.ReadText(file);
+                if (text == null) continue;
+                bool shebang = text.StartsWith("#!");
+                if (!shebang && !ScriptName.IsMatch(file)) continue;   // data files in /tmp
+                AnalyzeScript(results, sysRoot, file, fi, text);
+            }
+            return results;
+        }
+
+        /// <summary>Candidate script files: everything in /tmp, /var/tmp, /dev/shm and hidden scripts directly in a home folder.</summary>
+        internal static List<string> ScriptFiles(string sysRoot)
+        {
+            var files = new List<string>();
+            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, MaxRecursionDepth = 4 };
+            foreach (var dir in new[] { "tmp", "var/tmp", "dev/shm" })
+            {
+                var d = Path.Combine(sysRoot, dir);
+                if (Directory.Exists(d)) files.AddRange(Directory.EnumerateFiles(d, "*", options));
+            }
+            // Hidden scripts directly in a home folder: ~/.x.sh, /root/.update.py
+            var homes = new List<string> { Path.Combine(sysRoot, "root") };
+            var homeBase = Path.Combine(sysRoot, "home");
+            if (Directory.Exists(homeBase)) homes.AddRange(Directory.EnumerateDirectories(homeBase));
+            foreach (var h in homes.Where(Directory.Exists))
+                files.AddRange(Directory.EnumerateFiles(h, ".*").Where(f => ScriptName.IsMatch(f)));
+            return files.Distinct().ToList();
+        }
+
+        private static void AnalyzeScript(List<(string, string)> results, string sysRoot, string file, FileInfo fi, string text)
+        {
+            {
+                var shown = "/" + Path.GetRelativePath(sysRoot, file).Replace('\\', '/');
+                var critical = new List<string>();
+                var suspicious = new List<string>();
+                int no = 0;
+                foreach (var raw in text.Split('\n'))
+                {
+                    no++;
+                    var line = raw.Trim();
+                    if (line.Length == 0 || line.StartsWith('#') || line.Length > 4000) continue;
+                    var tier = Parsers.BashHistoryParser.ClassifyCommand(line);
+                    if (tier == "Info") continue;
+                    var what = UacTitles.Describe(line);
+                    var entry = $"#{no}: {(what != null ? what + " — " : "")}{(line.Length > 200 ? line[..197] + "..." : line)}{Indicators.DecodedSuffix(line)}";
+                    (tier == "Critical" ? critical : suspicious).Add(entry);
+                }
+                // The whole file may be one encoded blob spread over lines
+                var whole = critical.Count == 0 && suspicious.Count == 0 ? Indicators.TryDecodeBase64(text) : null;
+                if (whole != null && Parsers.BashHistoryParser.ClassifyCommand(whole) != "Info")
+                    critical.Add($"decoded content: {whole}");
+
+                var mtime = fi.LastWriteTimeUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+                if (critical.Count > 0)
+                    results.Add(("Malicious script file",
+                        $"[LIVE] [HIGH] Script {shown} (modified {mtime} UTC): {string.Join(" | ", critical.Take(3))}" +
+                        (critical.Count + suspicious.Count > 3 ? $" (+{critical.Count + suspicious.Count - 3} more line(s))" : "")));
+                else if (suspicious.Count > 0)
+                    results.Add(("Suspicious script file",
+                        $"[LIVE] [SUSPICIOUS] Script {shown} (modified {mtime} UTC): {string.Join(" | ", suspicious.Take(3))}"));
+                else if (!shown.StartsWith("/home/") && !shown.StartsWith("/root/"))
+                    results.Add(("Script in a temp folder",
+                        $"[LIVE] [SUSPICIOUS] Script {shown} in a temp folder (modified {mtime} UTC)"));
+            }
         }
 
         // ── Helpers ──────────────────────────────────────────────────────

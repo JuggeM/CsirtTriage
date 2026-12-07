@@ -115,6 +115,7 @@ CsirtTriage.exe --case X:\INC-4711 [--name <case>] [--analyst <name>] [--paralle
 | Wget HSTS | `.wget-hsts` | Hosts files were downloaded from |
 | Docker | Container logs and events | Privileged containers, unusual image pulls |
 | Live response | UAC `live_response`, `chkrootkit`, `system`, `[root]/etc` | Suspicious processes and connections, deleted binaries, logins from wtmp/btmp, `ld.so.preload` rootkits, UID 0 and sudo backdoors (details below) |
+| Script files | `[root]/tmp`, `/var/tmp`, `/dev/shm`, hidden scripts in home folders | Scripts (shebang or `.sh/.py/.pl/.php/.rb`) classified line by line after decoding: reverse shells, droppers, miners (see *Encoded commands*) |
 | Body file | `bodyfile.txt` | Scored file timeline: dropped tools, webshells, executable or hidden files in temp directories |
 | SHA1 hashes | `hash_executables.sha1` | Executables outside system folders worth a hash lookup; all candidates in `Sha1Candidates.csv` (details below) |
 
@@ -144,6 +145,7 @@ CsirtTriage.exe --case X:\INC-4711 [--name <case>] [--analyst <name>] [--paralle
 | SRUM | SrumECmd `NetworkUsages`, `AppResourceUseInfo` | Data sent out per app and user (exfiltration), tools that ran (details below) |
 | BROWSER | SQLECmd Chromium / Firefox history and downloads | Visits to file sharing, paste, tunnel and remote-access sites and raw IPs; risky downloads (details below) |
 | PSHISTORY | raw `ConsoleHost_history.txt` | Every PowerShell command typed, checked against the command-line rules (details below) |
+| SCRIPT | raw `.ps1/.py/.bat/.cmd/.vbs/.js/.hta/…` in staging folders, `.aspx/.php/.jsp` in the web root | Script content after decoding, checked with the command-line rules; webshell code (see *Encoded commands*) |
 | WEBLOG | raw IIS and Tomcat access logs | Webshells, uploads, Tomcat deploys, SQLi, traversal, ProxyShell, scanners, login brute force (details below) |
 | SIGMA | Hayabusa or Chainsaw CSV | One finding per Sigma rule hit, severity from the rule level (details below) |
 
@@ -184,11 +186,21 @@ Thresholds are in **Settings → Microsoft 365 detection**; user agents, hidden 
 
 KAPE detection patterns (tools, staging folders, command lines, web attacks, suspicious domains) are in `rules.json` next to the exe, so analysts can edit them; **Settings → Windows detection** reloads it.
 
+### Encoded commands
+
+Command lines, PowerShell script blocks (4104), PowerShell history, services, scheduled tasks, autoruns, shell history, crontabs, the journal and script files are decoded before the rules run. Decoding is static: literals in the command are decoded and put back, and the passes repeat until nothing changes, so layers unwrap (an `-EncodedCommand` holding a gzip `FromBase64String`). Nothing is ever executed.
+
+- **PowerShell:** `-EncodedCommand`/`-enc` (base64 UTF-16LE), `[Convert]::FromBase64String('…')` with gzip, zlib or raw deflate, `[char]NN` codes, `[char[]](…) -join ''`, `'Down'+'load'`, `"{1}{0}" -f 'b','a'`, backticks (`I`E`X`), `& ('schtasks')`.
+- **Python:** `b64decode('…')`, `zlib.decompress(…)`, `codecs.decode(…, 'rot13')`, `bytes.fromhex`/`unhexlify`.
+- **Shell:** `echo … | base64 -d`, `base64 -d <<< …`.
+
+A technique found only in the decoded text is labelled *(decoded)* and is one level more severe (down to HIGH): `Encoded PowerShell command` becomes `PowerShell download-and-execute (decoded)` with the URL in the detail. The decoded text is in the finding's detail (`→ decoded (steps): …`), so its URLs and IPs reach `iocs_discovered.txt`. The case IOC search decodes lines too: an IOC only present inside an encoded command is found, with a `decoded (…)` sample. New rules: compressed PowerShell payload, `[char]` obfuscation, Python one-liner running encoded code, Python reverse shell, Python download-and-execute.
+
 ## Case IOC list
 
 Paste indicators in the **IOCs** panel, several per line if you like. Defanged values (`203.0.113[.]45`, `hxxp://`) are fixed and the type is detected: IP, CIDR, domain, URL, e-mail, MD5/SHA1/SHA256, Unix and Windows paths and executable names. User names and other file names need a prefix: `user:alice`, `file:x.sh`. Command-line switches (`--fast`, `-enc`) are kept as strings; any other text needs `string:` and takes the rest of the line, spaces included (`string:net group "domain admins"`). Strings match case-insensitively as whole words, so `--fast` does not hit `--faster`. Text after ` #` is a comment. The list is saved as `iocs.txt` in the case folder.
 
-Matching is exact: `1.2.3.4` does not hit `11.2.3.45`, a domain also matches its subdomains, a CIDR matches every address in it, `/tmp/x` does not hit `/var/tmp/x`, and Amcache's `0000`-padded SHA1 values match. UAC collections are searched in their normalised logs, body file and raw live response output; KAPE collections in every EZ Tools CSV, including columns no analyser reads, and in the PowerShell (PSReadLine) history files; Microsoft 365 in the normalised audit and sign-in logs. Hits go to the top of the collection's QuickWins, to `IocHits.csv` and to the case summary, and raise the likelihood of matching findings in the case report. **Search analysed collections** runs the search again without re-analysing.
+Matching is exact: `1.2.3.4` does not hit `11.2.3.45`, a domain also matches its subdomains, a CIDR matches every address in it, `/tmp/x` does not hit `/var/tmp/x`, and Amcache's `0000`-padded SHA1 values match. UAC collections are searched in their normalised logs, body file, raw live response output and scripts in `/tmp`, `/var/tmp` and `/dev/shm`; encoded lines are decoded first (see *Encoded commands*); KAPE collections in every EZ Tools CSV, including columns no analyser reads, in the PowerShell (PSReadLine) history files and in script files in staging folders; Microsoft 365 in the normalised audit and sign-in logs. Hits go to the top of the collection's QuickWins, to `IocHits.csv` and to the case summary, and raise the likelihood of matching findings in the case report. **Search analysed collections** runs the search again without re-analysing.
 
 ## Build and test
 
@@ -216,7 +228,7 @@ Regression tests build synthetic cases (all IPs from documentation ranges) and r
 
 ## Antivirus
 
-`rules.json` and the test case scripts contain attacker strings (tool names, command lines) as text. The executable does not. If your antivirus quarantines a file anyway, add an exclusion for that folder, following your organisation's policy.
+`rules.json` and the test case scripts contain attacker strings (tool names, command lines) as text, and the generated test case holds harmless encoded payloads (base64, gzip, rot13) and a stand-in webshell page so the decoding can be tested. The executable does not. If your antivirus quarantines a file anyway, add an exclusion for that folder, following your organisation's policy.
 
 ## Changes from CsirtParser and KapeAnalyser
 

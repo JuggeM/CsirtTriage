@@ -49,9 +49,9 @@ public static class UacTitles
     {
         if (string.IsNullOrWhiteSpace(cmd)) return null;
 
-        var decoded = Base64DecodeRx.IsMatch(cmd) || Indicators.IsPipeToShell(cmd) ? Indicators.TryDecodeBase64(cmd) : null;
-        if (decoded != null && Describe(decoded) is { } inner)
-            return "Base64-encoded " + LowerFirst(inner);
+        var decoded = Base64DecodeRx.IsMatch(cmd) || Indicators.IsPipeToShell(cmd) || ScriptDecoder.MightBeEncoded(cmd) ? Indicators.TryDecodeBase64(cmd) : null;
+        if (decoded != null && decoded != cmd && Describe(decoded) is { } inner)
+            return (Base64DecodeRx.IsMatch(cmd) ? "Base64-encoded " : "Encoded ") + LowerFirst(inner);
 
         if (DevTcpRx.Match(cmd) is { Success: true } t) return $"Reverse shell to {t.Groups["h"].Value}:{t.Groups["p"].Value}";
         if (NetcatExecRx.Match(cmd) is { Success: true } n) return $"Reverse shell to {n.Groups["h"].Value}:{n.Groups["p"].Value}";

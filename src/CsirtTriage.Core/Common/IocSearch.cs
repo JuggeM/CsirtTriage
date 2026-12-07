@@ -46,23 +46,59 @@ public static class IocSearch
         {
             ct.ThrowIfCancellationRequested();
             var source = KapeSource(Path.GetFileName(file));
+            bool decode = !NoDecodeSources.Contains(source);   // file system tables hold names, not commands
             long n = 0;
             foreach (var line in SafeLines(file))
             {
                 if ((++n & 0x3FFF) == 0) ct.ThrowIfCancellationRequested();
-                var found = matcher.Match(line);
+                var found = decode ? MatchLine(matcher, line) : matcher.Match(line).Select(i => (Ioc: i, Decoded: (string?)null)).ToList();
                 if (found.Count == 0) continue;
                 var tm = TimeRx.Match(line);
                 DateTime? ts = tm.Success ? CsvReader.ParseTime(tm.Groups[1].Value) : null;
-                foreach (var ioc in found)
+                foreach (var (ioc, decoded) in found)
                 {
                     if (!hits.TryGetValue(ioc, out var h)) hits[ioc] = h = new IocHit { Ioc = ioc };
-                    h.Add(source, ts, line);
+                    h.Add(source, ts, decoded ?? line);
                 }
             }
         }
         SearchPowerShellHistory(kapeRoot, caseFolder, hostNames, matcher, hits, ct);
+        SearchScriptFiles(kapeRoot, caseFolder, hostNames, matcher, hits, ct);
         return Ordered(hits);
+    }
+
+    /// <summary>Script files in staging folders (see ScriptFileAnalyser): each line, and what it decodes to.</summary>
+    private static void SearchScriptFiles(string kapeRoot, string caseFolder, IEnumerable<string> hostNames,
+        IocMatcher matcher, Dictionary<Ioc, IocHit> hits, CancellationToken ct)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var probe = new Kape.ScriptFileAnalyser();
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (var root in KapeDiscovery.RawRoots(kapeRoot, caseFolder, hostNames))
+        {
+            List<string> files;
+            try { files = Directory.EnumerateFiles(root, "*", options).Where(probe.AcceptsRaw).ToList(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            foreach (var file in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!seen.Add(KapeDiscovery.FileIdentity(file))) continue;
+                try { if (new FileInfo(file).Length > Kape.ScriptFileAnalyser.MaxBytes) continue; } catch { continue; }
+                var text = Kape.ScriptFileAnalyser.ReadText(file);
+                if (text == null) continue;
+                var name = Path.GetFileName(file);
+                int n = 0;
+                foreach (var line in text.Split('\n'))
+                {
+                    n++;
+                    foreach (var (ioc, decoded) in MatchLine(matcher, line))
+                    {
+                        if (!hits.TryGetValue(ioc, out var h)) hits[ioc] = h = new IocHit { Ioc = ioc };
+                        h.Add("SCRIPT", null, $"{name} #{n}: {decoded ?? line.Trim()}");
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -90,11 +126,10 @@ public static class IocSearch
                 foreach (var line in SafeLines(file))
                 {
                     n++;
-                    var found = matcher.Match(line);
-                    foreach (var ioc in found)
+                    foreach (var (ioc, decoded) in MatchLine(matcher, line))
                     {
                         if (!hits.TryGetValue(ioc, out var h)) hits[ioc] = h = new IocHit { Ioc = ioc };
-                        h.Add("PSHISTORY", null, $"{user} #{n}: {line}");
+                        h.Add("PSHISTORY", null, $"{user} #{n}: {decoded ?? line}");
                     }
                 }
             }
@@ -182,14 +217,14 @@ public static class IocSearch
                     if (firstTs == null) firstTs = rawTs;
                     else if (oneTimestamp && rawTs != firstTs) oneTimestamp = false;
 
-                    var m = matcher.Match(line);
+                    var m = MatchLine(matcher, line);
                     if (m.Count == 0) continue;
                     var f = SplitCsv(line);
                     DateTime? ts = f.Count > 0 && DateTime.TryParse(f[0], CultureInfo.InvariantCulture,
                         DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t : null;
                     var src = f.Count > 2 && !string.IsNullOrWhiteSpace(f[2]) ? f[2] : fallbackSource;
                     var msg = f.Count > 6 && !string.IsNullOrWhiteSpace(f[6]) ? f[6] : line;
-                    foreach (var ioc in m) fileHits.Add((ioc, src, ts, msg));
+                    foreach (var (ioc, decoded) in m) fileHits.Add((ioc, src, ts, decoded ?? msg));
                 }
                 // History files and crontabs carry no event time: every row gets the
                 // file's write time, which would make "last seen" look like today.
@@ -229,12 +264,30 @@ public static class IocSearch
                         Record(ioc, "HASHES", null, line.Trim());
         }
 
-        // Raw live response output
+        // Raw live response output, and scripts in the collected /tmp, /var/tmp, /dev/shm
         if (rawRoot != null && Directory.Exists(rawRoot))
         {
             List<string> lrDirs;
             try { lrDirs = Directory.EnumerateDirectories(rawRoot, "live_response", SearchOption.AllDirectories).ToList(); }
             catch { lrDirs = new(); }
+            var sysRoot = lrDirs.Select(d => Uac.LiveResponseTriage.FindSystemRoot(Directory.GetParent(Path.TrimEndingDirectorySeparator(d))?.FullName))
+                                .FirstOrDefault(r => r != null) ?? Uac.LiveResponseTriage.FindSystemRoot(rawRoot);
+            if (sysRoot != null)
+                foreach (var file in Uac.LiveResponseTriage.ScriptFiles(sysRoot))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    try { if (new FileInfo(file).Length > Kape.ScriptFileAnalyser.MaxBytes) continue; } catch { continue; }
+                    var text = Kape.ScriptFileAnalyser.ReadText(file);
+                    if (text == null) continue;
+                    var shown = "/" + Path.GetRelativePath(sysRoot, file).Replace('\\', '/');
+                    int n = 0;
+                    foreach (var line in text.Split('\n'))
+                    {
+                        n++;
+                        foreach (var (ioc, decoded) in MatchLine(matcher, line))
+                            Record(ioc, "SCRIPT", null, $"{shown} #{n}: {decoded ?? line.Trim()}");
+                    }
+                }
             foreach (var lr in lrDirs)
             {
                 List<string> files;
@@ -246,8 +299,8 @@ public static class IocSearch
                     try { if (new FileInfo(file).Length > MaxRawFileBytes) continue; } catch { continue; }
                     var rel = Path.GetRelativePath(lr, file).Replace('\\', '/');
                     foreach (var line in SafeLines(file))
-                        foreach (var ioc in matcher.Match(line))
-                            Record(ioc, "LIVE_RESPONSE", null, $"{rel}: {line.Trim()}");
+                        foreach (var (ioc, decoded) in MatchLine(matcher, line))
+                            Record(ioc, "LIVE_RESPONSE", null, $"{rel}: {decoded ?? line.Trim()}");
                 }
             }
         }
@@ -255,6 +308,33 @@ public static class IocSearch
     }
 
     // ── Helpers ──────────────────────────────────────────────────────
+    private static readonly HashSet<string> NoDecodeSources = new(StringComparer.OrdinalIgnoreCase) { "MFT", "USNJRNL", "SHELLBAGS", "RECYCLEBIN" };
+
+    /// <summary>
+    /// IOCs in a line, and in what the line decodes to (an -EncodedCommand, FromBase64String,
+    /// echo … | base64 -d, python -c exec(b64decode(…))). An IOC only found after decoding comes
+    /// with a "decoded (steps): …" sample around it.
+    /// </summary>
+    public static List<(Ioc Ioc, string? Decoded)> MatchLine(IocMatcher matcher, string line)
+    {
+        var raw = matcher.Match(line);
+        var list = raw.Select(i => (Ioc: i, Decoded: (string?)null)).ToList();
+        if (ScriptDecoder.Decode(line) is not { Strong: true } dec) return list;
+        foreach (var ioc in matcher.Match(dec.Text))
+            if (!raw.Contains(ioc)) list.Add((ioc, $"decoded ({dec.StepText}): {Around(dec.Text, ioc.Value, 220)}"));
+        return list;
+    }
+
+    private static string Around(string text, string value, int width)
+    {
+        text = Regex.Replace(text, @"\s+", " ");
+        int i = text.IndexOf(value, StringComparison.OrdinalIgnoreCase);
+        if (i < 0 || text.Length <= width) return text.Length <= width ? text : text[..width] + "…";
+        int start = Math.Max(0, i - width / 2);
+        int end = Math.Min(text.Length, start + width);
+        return (start > 0 ? "…" : "") + text[start..end] + (end < text.Length ? "…" : "");
+    }
+
     /// <summary>Lines of a file; stops quietly when the file can't be read (locked, deleted, bad encoding).</summary>
     public static IEnumerable<string> SafeLines(string path)
     {

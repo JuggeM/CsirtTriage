@@ -31,7 +31,7 @@ namespace CsirtTriage.Core.Uac
         private static readonly Regex TempFileRx = new(
             @"(?<![\w/.])/(?:tmp|dev/shm|var/tmp)/[^\s'""|;&>)<,]+", RegexOptions.Compiled);
         private static readonly Regex AccountRx = new(
-            @"Account created: (?<u>[A-Za-z0-9._-]+)|new user: name=(?<u>[A-Za-z0-9._-]+)|User (?<u>[A-Za-z0-9._-]+) added to privileged group",
+            @"Account created: (?:[A-Za-z0-9._-]+\\)?(?<u>[A-Za-z0-9._$-]+)|new user: name=(?<u>[A-Za-z0-9._-]+)|User (?<u>[A-Za-z0-9._-]+) added to privileged group",
             RegexOptions.Compiled);
 
         public sealed record Finding(string Source, string Severity, int Rank, DateTime? TimeUtc, string Text);

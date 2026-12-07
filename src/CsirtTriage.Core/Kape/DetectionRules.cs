@@ -102,7 +102,24 @@ public sealed class DetectionRules
     public static bool IsArchive(string path) => ArchiveExt.IsMatch(path ?? "");
 
     /// <summary>All command-line techniques seen in a command line / script block.</summary>
+    /// <summary>
+    /// Rule hits in a command line or script, and in what it decodes to (<see cref="ScriptDecoder"/>):
+    /// a technique found only after decoding is labelled "(decoded)", and is one level more severe
+    /// (down to HIGH) when real encoding hid it.
+    /// </summary>
     public List<CmdHit> MatchCommandLine(string cmd)
+    {
+        var hits = MatchPlain(cmd);
+        var dec = ScriptDecoder.Decode(cmd);
+        if (dec != null)
+            foreach (var h in MatchPlain(dec.Text))
+                if (!hits.Any(x => x.Label == h.Label))
+                    // Hidden behind real encoding (base64, compression, [char] codes): one level worse
+                    hits.Add(new CmdHit(h.Label + " (decoded)", dec.Strong && h.Severity > Severity.High ? h.Severity - 1 : h.Severity));
+        return hits;
+    }
+
+    private List<CmdHit> MatchPlain(string cmd)
     {
         var hits = new List<CmdHit>();
         if (string.IsNullOrWhiteSpace(cmd)) return hits;

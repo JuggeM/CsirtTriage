@@ -103,7 +103,7 @@ public sealed class RegistryAnalyser : IArtifactAnalyser
                 if (scored.Score != null) reasons.Add($"{scored.Score.Value.Reason} ({DetectionRules.FileNameOf(scored.Path)})");
                 _agg.Add($"reg|{key}|{name}|{data}", sev, t, Source, autorun ? "Suspicious autorun" : (scored.Score?.Reason ?? hits[0].Label),
                     $"{desc}{(user.Length > 0 ? $" ({user})" : "")}: {string.Join(", ", reasons.Distinct())}{deleted}",
-                    EventLogAnalyser.Trunc($"{key}\\{name} = {data}", 1000), hive);
+                    EventLogAnalyser.Trunc($"{key}\\{name} = {data}", 1000) + ScriptDecoder.Suffix(data), hive);
                 continue;
             }
 

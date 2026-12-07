@@ -378,6 +378,10 @@ namespace CsirtTriage.Core.Uac.Parsers
                 || Indicators.IsPipeToShell(cmd))
                 return "Critical";
 
+            // An encoded command is judged by what it decodes to ("echo … | base64 -d", python -c exec(…))
+            var decoded = Indicators.TryDecodeBase64(cmd);
+            if (decoded != null && decoded != cmd && ClassifyCommand(decoded) != "Info") return "Critical";
+
             if (IsWhitelisted(cmd)) return "Info";
 
             if (KeywordMatcher.ContainsAny(cmd, CriticalKeywords)) return "Critical";

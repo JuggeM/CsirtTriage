@@ -159,6 +159,9 @@ All IPs and domains are from documentation ranges; nothing points at real system
 - [ ] Host ``WS01``, search ``tunnel``: RDP from WS01's own address 10.10.1.21 and from loopback ("likely tunnelled"), plink -R, and a port proxy rule. Search ``gateway``: RDP from the default gateway 10.10.1.1 (port forward).
 - [ ] FS01 has no registry output, but the Hosts table shows IP 10.10.1.30: learned from DC01's Kerberos events for FS01$ (run log and ``Level2\ORC_Server_FS01_…\host.txt``). FS01 has "RDP logon for CORP\svc_sql from this host's own address 10.10.1.30 (IP learned from other hosts)".
 - [ ] Severity ``LOW``: every finding is shown (the default, MEDIUM, hides SUSPICIOUS and LOW).
+- [ ] Decoding, WS01: "PowerShell download-and-execute (decoded)" (CRITICAL) with ``→ decoded (base64 UTF-16LE (-EncodedCommand)): … http://evil-c2.example/s.ps1`` in the detail; "Python reverse shell (decoded)" (``base64 (Python) → zlib``); PowerShell history "Compressed PowerShell payload" (``FromBase64String → gzip``).
+- [ ] Source **SCRIPT**, WS01: ``ProgramData\Updater\update.ps1`` (HIGH, ``[char] codes → -f format`` decoded to ``schtasks /create``), ``inetpub\wwwroot\help.aspx`` (CRITICAL, webshell code), ``cleanup.bat`` in Temp (SUSPICIOUS only).
+- [ ] web01: ``Script /tmp/.update.sh``: base64-encoded reverse shell to 203.0.113.45:4445; ``Script /tmp/run.py``: rot13, curl from dl.badcdn.example piped to sh; bash history of ``ops``: python zlib one-liner decoded.
 
 **Case summary (Level2\CaseSummary.txt)**
 - [ ] Lateral movement: WS01 → DC01, WS01 → FS01 (RDP/network logons) and web01 → db01 → app01 … (scp).
@@ -174,7 +177,7 @@ All IPs and domains are from documentation ranges; nothing points at real system
 
 **IOC search and discovered IOCs, without re-analysing**
 - [ ] IOCs: add ``203.0.113.46`` (cfo's attacker IP in M365), **Save to case**, then **Search analysed collections**. New hits on corp.example.
-- [ ] **Load discovered**: indicators found in findings that aren't in the list yet are added at the bottom.
+- [ ] **Load discovered**: indicators found in findings that aren't in the list yet are added at the bottom. They include URLs only seen after decoding (``http://dl.badcdn.example/p2.ps1``, ``http://dl.badcdn.example/k.sh``).
 
 **Re-analyse**
 - [ ] Case: tick only web01 (Analysed) and run. Its earlier results move to ``Level2\_previous\``.

@@ -619,7 +619,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
             // A web server, Office or WMI starting a shell is worth a look without any other pattern
             if (lineage != null)
                 _agg.Add($"proc|{p}|{c}|{cmd}", lineage.Value.Sev, e.Time, Source, lineage.Value.Category,
-                    $"{lineage.Value.Category}: {p} started {c} (user {user}, {via})", Trunc(FirstNonEmpty(cmd, image), 1000), e.Artifact);
+                    $"{lineage.Value.Category}: {p} started {c} (user {user}, {via})", Trunc(FirstNonEmpty(cmd, image), 1000) + ScriptDecoder.Suffix(cmd), e.Artifact);
             return;
         }
 
@@ -632,7 +632,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
             label += $" ({lineage.Value.Category.ToLowerInvariant()}: {p})";
         }
         _agg.Add($"proc|{label}|{cmd}|{image}", sev, e.Time, Source, hits.Count > 0 ? hits[0].Label : tool!.Value.Reason,
-            $"{label}: {DetectionRules.FileNameOf(image)} by {user} ({via})", Trunc(FirstNonEmpty(cmd, image), 1000), e.Artifact);
+            $"{label}: {DetectionRules.FileNameOf(image)} by {user} ({via})", Trunc(FirstNonEmpty(cmd, image), 1000) + ScriptDecoder.Suffix(cmd), e.Artifact);
     }
 
     private static readonly Regex WebshellCommand = new(
@@ -693,7 +693,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
 
         var why = reasons.Count > 0 ? " — " + string.Join(", ", reasons.Distinct()) : "";
         _agg.Add($"svc|{name}|{imagePath}", sev, e.Time, Source, sev <= Severity.High ? "Suspicious service installed" : "Service installed",
-            $"Service installed ({via}): {name}{(account.Length > 0 ? $" as {account}" : "")}{why}", Trunc(imagePath, 1000), e.Artifact);
+            $"Service installed ({via}): {name}{(account.Length > 0 ? $" as {account}" : "")}{why}", Trunc(imagePath, 1000) + ScriptDecoder.Suffix(imagePath), e.Artifact);
     }
 
     private void Task(Ev e, AnalysisContext ctx)
@@ -713,7 +713,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
 
         _agg.Add($"4698|{name}|{cmd}", sev, e.Time, Source, sev <= Severity.High ? "Suspicious scheduled task created" : "Scheduled task created",
             $"Scheduled task created: {name} by {e.D("SubjectUserName")}" + (reasons.Count > 0 ? " — " + string.Join(", ", reasons.Distinct()) : ""),
-            Trunc(cmd, 1000), e.Artifact);
+            Trunc(cmd, 1000) + ScriptDecoder.Suffix(cmd), e.Artifact);
     }
 
     private void ScriptBlock(Ev e, AnalysisContext ctx)
@@ -725,7 +725,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
         var path = e.D("Path");
         _agg.Add($"4104|{label}|{Trunc(text, 300)}", hits.Min(h => h.Severity), e.Time, Source, hits[0].Label,
             $"PowerShell script block: {label}" + (path.Length > 0 ? $" ({DetectionRules.FileNameOf(path)})" : ""),
-            Trunc(text, 1000), e.Artifact);
+            Trunc(text, 1000) + ScriptDecoder.Suffix(text), e.Artifact);
     }
 
     private static readonly Regex HostAppRx = new(@"HostApplication=(.+?)(?:\\r|\\n|\\t|\r|\n|\t|""|$)", RegexOptions.Compiled);
@@ -739,7 +739,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
         if (hits.Count == 0) return;
         var label = string.Join(", ", hits.Select(h => h.Label).Distinct());
         _agg.Add($"psh|{label}|{cmd}", hits.Min(h => h.Severity), e.Time, Source, hits[0].Label,
-            $"PowerShell started: {label}", Trunc(cmd, 1000), e.Artifact);
+            $"PowerShell started: {label}", Trunc(cmd, 1000) + ScriptDecoder.Suffix(cmd), e.Artifact);
     }
 
     private void Defender(Ev e)
@@ -836,7 +836,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
                 _agg.Add($"sys20|{e.D("Name")}", sev, e.Time, Source, "WMI event consumer created",
                     $"WMI {FirstNonEmpty(type, "event")} consumer {e.D("Operation").ToLowerInvariant()}: {e.D("Name")} by {e.D("User")}" +
                     (hits.Count > 0 ? " — " + string.Join(", ", hits.Select(h => h.Label).Distinct()) : ""),
-                    Trunc(dest, 1000), e.Artifact);
+                    Trunc(dest, 1000) + ScriptDecoder.Suffix(dest), e.Artifact);
                 break;
             }
             case 21:
@@ -857,7 +857,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
                 if (hits.Count > 0) sev = (Severity)Math.Min((int)sev, (int)hits.Min(h => h.Severity));
                 if (score != null) sev = (Severity)Math.Min((int)sev, (int)score.Value.Sev);
                 _agg.Add($"sys13|{key}|{data}", sev, e.Time, Source, "Autorun registry value set",
-                    $"Autorun set by {DetectionRules.FileNameOf(e.D("Image"))}: {Trunc(key, 160)}", Trunc(data, 1000), e.Artifact);
+                    $"Autorun set by {DetectionRules.FileNameOf(e.D("Image"))}: {Trunc(key, 160)}", Trunc(data, 1000) + ScriptDecoder.Suffix(data), e.Artifact);
                 break;
             }
         }

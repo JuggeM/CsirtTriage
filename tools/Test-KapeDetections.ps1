@@ -154,12 +154,32 @@ Check ($summary -match "WS01\s+$arrow FS01") 'lateral WS01 -> FS01'
 Check ($summary -match "WS01\s+$arrow DC01") 'lateral WS01 -> DC01'
 Check ($summary -notmatch "FS01\s+$arrow WS01") 'no reversed link FS01 -> WS01'
 $hits = @(Import-Csv (Join-Path $processed 'WS01\IocHits.csv') -Encoding UTF8)
-Check ($hits.Count -eq 5) "WS01 case IOC hits = 5 (got $($hits.Count))"
+Check ($hits.Count -eq 6) "WS01 case IOC hits = 6 (got $($hits.Count))"
+$c2 = @($hits | Where-Object { $_.Ioc -eq 'evil-c2.example' })
+Check ($c2.Count -eq 1 -and $c2[0].Sources -match 'EVTX' -and $c2[0].Sources -match 'SCRIPT' -and $c2[0].Sample -match 'decoded') "case IOC found only inside an -EncodedCommand (sources: $($c2.Sources); sample: $($c2.Sample))"
 $psUrl = @($hits | Where-Object { $_.Ioc -eq 'http://198.51.100.7/a.ps1' })
 Check ($psUrl.Count -eq 1 -and $psUrl[0].Sources -match 'PSHISTORY') "case IOC found in PowerShell history (sources: $($psUrl.Sources))"
 Check (Test-Path (Join-Path $processed 'WS01\QuickWins.rtf')) 'WS01 QuickWins.rtf written'
 
+Write-Host 'Decoding'
+function Row($hostName, $source, $pattern) { @($findings | Where-Object { $_.Host -eq $hostName -and $_.Source -eq $source -and ($_.Text + ' ' + $_.Detail) -match $pattern }) }
+$r = Row WS01 EVTX 'download-and-execute \(decoded\)'
+Check ($r.Count -gt 0 -and $r[0].Severity -eq 'CRITICAL' -and $r[0].Detail -match 'decoded \(base64 UTF-16LE \(-EncodedCommand\)\): .*DownloadString\(.http://evil-c2\.example/s\.ps1') "-EncodedCommand decoded: download cradle CRITICAL with the URL in the detail"
+$r = Row WS01 EVTX 'Python reverse shell \(decoded\)'
+Check ($r.Count -gt 0 -and $r[0].Severity -eq 'CRITICAL' -and $r[0].Detail -match 'base64 \(Python\) → zlib.*203\.0\.113\.45",4446') "python -c exec(zlib(b64)) decoded: reverse shell CRITICAL"
+$r = Row WS01 PSHISTORY 'Compressed PowerShell payload'
+Check ($r.Count -gt 0 -and $r[0].Detail -match 'FromBase64String → gzip.*dl\.badcdn\.example/p2\.ps1') "PowerShell history: base64 + gzip decoded"
+$r = Row WS01 SCRIPT 'update\.ps1'
+Check ($r.Count -gt 0 -and $r[0].Severity -match 'HIGH|CRITICAL' -and $r[0].Detail -match 'decoded.*schtasks /create' -and $r[0].Detail -match 'Invoke-WebRequest') "script file: [char] codes and -f format decoded ($($r.Severity))"
+$r = Row WS01 SCRIPT 'help\.aspx'
+Check ($r.Count -gt 0 -and $r[0].Severity -eq 'CRITICAL' -and $r[0].Text -match 'Webshell') 'web page with webshell code in inetpub\wwwroot'
+$r = Row WS01 SCRIPT 'cleanup\.bat'
+Check ($r.Count -gt 0 -and $r[0].Severity -eq 'SUSPICIOUS') 'harmless script in Temp listed as SUSPICIOUS only'
+$disc = Get-Content (Join-Path $processed 'iocs_discovered.txt') -Raw -Encoding UTF8
+Check ($disc -match 'dl\.badcdn\.example') 'domain only seen decoded goes to iocs_discovered.txt'
+
 Write-Host 'Layout'
+
 $kapeOut = Join-Path $WorkFolder 'Processed'
 Check (@(Get-ChildItem $processed -Directory).Count -eq 3) 'three host folders in Level2\'
 Check (-not (Test-Path (Join-Path $kapeOut 'CaseSummary.txt'))) 'nothing written into the KAPE output root (Processed\)'

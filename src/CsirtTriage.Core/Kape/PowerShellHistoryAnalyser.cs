@@ -55,7 +55,7 @@ public sealed class PowerShellHistoryAnalyser : IRawFileAnalyser
 
             foreach (var hit in ctx.Rules.MatchCommandLine(line))
                 _agg.Add($"cmd|{user}|{hit.Label}", hit.Severity, null, Source, hit.Label,
-                    $"PowerShell history ({user}): {hit.Label}", "", artifact, sample);
+                    $"PowerShell history ({user}): {hit.Label}", ScriptDecoder.Suffix(line).TrimStart(), artifact, sample);
 
             // Tools by name: the command word, and any path in the line
             var names = CommandWord.Matches(line).Select(m => m.Groups["w"].Value)

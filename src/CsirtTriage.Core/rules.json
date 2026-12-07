@@ -785,6 +785,31 @@
       "severity": "Medium"
     },
     {
+      "pattern": "FromBase64String.*(GzipStream|DeflateStream)|(GzipStream|DeflateStream).*FromBase64String",
+      "label": "Compressed PowerShell payload (base64 + gzip/deflate)",
+      "severity": "High"
+    },
+    {
+      "pattern": "(\\[char\\]\\s*\\(?\\s*\\d{2,3}\\s*\\)?\\s*\\+\\s*){3,}|\\[char\\[\\]\\]\\s*\\(\\s*(\\d{2,3}\\s*,\\s*){3,}",
+      "label": "Obfuscated PowerShell ([char] codes)",
+      "severity": "Medium"
+    },
+    {
+      "pattern": "python[0-9.]*w?(\\.exe)?['\\\"]?\\s+(-\\w+\\s+)*-c\\s.*\\b(exec|eval)\\s*\\(.*\\b(b64decode|decompress|codecs\\.decode|fromhex|unhexlify|marshal\\.loads)",
+      "label": "Python one-liner running encoded code",
+      "severity": "High"
+    },
+    {
+      "pattern": "socket\\.socket\\(.*\\.connect\\(\\s*\\(.*(os\\.dup2|pty\\.spawn|subprocess\\.(call|Popen|run))",
+      "label": "Python reverse shell",
+      "severity": "Critical"
+    },
+    {
+      "pattern": "\\bexec\\s*\\(.*(urlopen|urllib\\.request|requests\\.get)\\s*\\(|(urlopen|requests\\.get)\\s*\\(.*\\)\\.(read|text|content).*\\bexec\\b",
+      "label": "Python download-and-execute",
+      "severity": "Critical"
+    },
+    {
       "pattern": "\\b(IEX|Invoke-Expression)\\b.*(DownloadString|DownloadData|Net\\.WebClient|iwr|Invoke-WebRequest|irm)",
       "label": "PowerShell download-and-execute",
       "severity": "Critical"

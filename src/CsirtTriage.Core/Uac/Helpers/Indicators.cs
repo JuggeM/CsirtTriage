@@ -58,6 +58,12 @@ namespace CsirtTriage.Core.Uac
         public static string? TryDecodeBase64(string text)
         {
             if (string.IsNullOrEmpty(text)) return null;
+            // Layered decoding (base64, gzip/zlib, rot13, hex, Python one-liners): see ScriptDecoder
+            if (ScriptDecoder.Decode(text) is { Strong: true } r)
+            {
+                var t = System.Text.RegularExpressions.Regex.Replace(r.Text, @"\s+", " ").Trim();
+                return t.Length > 400 ? t[..397] + "..." : t;
+            }
             foreach (Match m in Base64TokenRx.Matches(text))
             {
                 var token = m.Value;

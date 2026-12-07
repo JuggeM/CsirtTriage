@@ -52,7 +52,7 @@ public abstract class LinkAnalyserBase : IArtifactAnalyser
                 _agg.Add($"args|{target}|{args}", (Severity)Math.Min((int)hits.Min(h => h.Severity), (int)Severity.High), opened, Source,
                     "Shortcut with malicious arguments",
                     $"Shortcut {artifact} ({user}) runs {DetectionRules.FileNameOf(target)} with: {string.Join(", ", hits.Select(h => h.Label).Distinct())}",
-                    EventLogAnalyser.Trunc($"{target} {args}", 1000), artifact);
+                    EventLogAnalyser.Trunc($"{target} {args}", 1000) + ScriptDecoder.Suffix(args), artifact);
                 continue;
             }
 

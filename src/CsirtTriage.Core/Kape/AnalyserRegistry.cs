@@ -25,6 +25,7 @@ public static class AnalyserRegistry
         new SigmaAnalyser(),
         new BrowserAnalyser(),
         new PowerShellHistoryAnalyser(),
+        new ScriptFileAnalyser(),
         new WebLogAnalyser(),
         new ShellbagsAnalyser(),
     };

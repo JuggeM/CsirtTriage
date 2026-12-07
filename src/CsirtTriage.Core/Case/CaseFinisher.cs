@@ -139,7 +139,8 @@ public static class CaseFinisher
         {
             ownIps.UnionWith(info.Ips);
             var rows = ReadFindings(Path.Combine(dir, HostReport.FindingsFile))
-                .Select(r => (Source: r.Source, Finding: r.Detail.Length > 0 ? $"{r.Text} {r.Detail}" : r.Text));
+                // "[SEVERITY]" first: ExtractIocs only takes indicators from findings, not info lines
+                .Select(r => (Source: r.Source, Finding: $"[{r.Source}] [{r.Severity}] {r.Text}" + (r.Detail.Length > 0 ? " " + r.Detail : "")));
             foreach (var kv in Uac.KeyFindingsBuilder.ExtractIocs(rows))
             {
                 if (!found.TryGetValue(kv.Key, out var e))
@@ -178,7 +179,7 @@ public static class CaseFinisher
         return list.Count;
     }
 
-    private sealed record FindingRow(string Source, string Text, string Detail);
+    private sealed record FindingRow(string Source, string Severity, string Text, string Detail);
 
     // TimeUtc,LastUtc,Host,Severity,Source,Category,Count,Text,Detail,Artifact
     private static IEnumerable<FindingRow> ReadFindings(string path)
@@ -188,7 +189,7 @@ public static class CaseFinisher
         {
             if (header) { header = false; continue; }
             var f = IocSearch.SplitCsv(line);
-            if (f.Count >= 9) yield return new FindingRow(f[4], f[7], f[8]);
+            if (f.Count >= 9) yield return new FindingRow(f[4], f[3], f[7], f[8]);
         }
     }
 
