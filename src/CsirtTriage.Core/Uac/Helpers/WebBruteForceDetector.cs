@@ -21,6 +21,7 @@ namespace CsirtTriage.Core.Uac
     public class WebBruteForceDetector
     {
         private readonly int _threshold;
+        private readonly int _window;
         private readonly Dictionary<string, IpState> _states = new();
 
         // Form login endpoints: POST = one password attempt
@@ -35,9 +36,11 @@ namespace CsirtTriage.Core.Uac
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         /// <param name="threshold">Failed attempts from one IP before it is reported (default 10).</param>
-        public WebBruteForceDetector(int threshold = 10)
+        /// <param name="windowMinutes">The failures must fall within this many minutes (0 = no window).</param>
+        public WebBruteForceDetector(int threshold = 10, int windowMinutes = BruteWindow.DefaultMinutes)
         {
             _threshold = threshold < 1 ? 10 : threshold;
+            _window = Math.Max(0, windowMinutes);
         }
 
         public void Track(string ip, string uri, string method,
@@ -61,6 +64,7 @@ namespace CsirtTriage.Core.Uac
             if (failed)
             {
                 s.Failures++;
+                s.Times.Add(timestamp);
                 s.Endpoints.Add(path);
                 if (s.FirstFailure == default || timestamp < s.FirstFailure) s.FirstFailure = timestamp;
                 if (timestamp > s.LastFailure) s.LastFailure = timestamp;
@@ -68,16 +72,11 @@ namespace CsirtTriage.Core.Uac
                 return;
             }
 
-            bool success = !isXmlRpc && s.Failures >= _threshold && s.SuccessAt == default && (
+            // Candidate successes; GetFindings keeps the first that follows a burst of failures
+            bool success = !isXmlRpc && s.Failures > 0 && s.Successes.Count < 500 && (
                 (loginPost && code is 302 or 303) ||
                 (code is >= 200 and < 300 && protectedHit && s.Endpoints.Contains(path)));
-            if (success)
-            {
-                s.SuccessAt = timestamp;
-                s.SuccessPath = path;
-                s.SuccessStatus = code;
-                s.FailuresBeforeSuccess = s.Failures;
-            }
+            if (success) s.Successes.Add((timestamp, path, code));
         }
 
         /// <summary>Finished QuickWins finding lines ("[WEB] [SEVERITY] [time] …").</summary>
@@ -92,18 +91,26 @@ namespace CsirtTriage.Core.Uac
                 var agent = s.Agents.Count == 0 ? "" : $" | user agent: {s.Agents.First()}" +
                             (s.Agents.Count > 1 ? $" (+{s.Agents.Count - 1} more)" : "");
 
-                if (s.SuccessAt != default)
+                var bursts = BruteWindow.Find(s.Times, _threshold, _window);
+                if (bursts.Count == 0) continue;
+                int inBursts = bursts.Sum(x => x.Count);
+                var peak = bursts.MaxBy(x => x.Count)!;
+                var ok = s.Successes.OrderBy(x => x.Time).Select(x => (x, Burst: BruteWindow.Before(bursts, x.Time, _window)))
+                                    .FirstOrDefault(x => x.Burst != null);
+                if (ok.Burst != null)
                 {
+                    int before = BruteWindow.CountUntil(s.Times, ok.Burst, ok.x.Time);
                     findings.Add((0,
-                        $"[WEB] [CRITICAL] [{s.SuccessAt:yyyy-MM-dd HH:mm:ss} UTC] Web login brute force succeeded: " +
-                        $"{ip} got {s.SuccessStatus} on {s.SuccessPath} after {s.FailuresBeforeSuccess} failed attempt(s) " +
-                        $"since {s.FirstFailure:yyyy-MM-dd HH:mm:ss} UTC | endpoints: {endpoints}{agent}"));
+                        $"[WEB] [CRITICAL] [{ok.x.Time:yyyy-MM-dd HH:mm:ss} UTC] Web login brute force succeeded: " +
+                        $"{ip} got {ok.x.Code} on {ok.x.Path} after {before} failed attempt(s) " +
+                        $"in {new Burst(ok.Burst.Start, ok.x.Time, before).Span} | endpoints: {endpoints}{agent}"));
                 }
                 else
                 {
                     findings.Add((1,
-                        $"[WEB] [HIGH] [{s.FirstFailure:yyyy-MM-dd HH:mm:ss} → {s.LastFailure:yyyy-MM-dd HH:mm:ss} UTC] " +
-                        $"Web login brute force: {ip} made {s.Failures} failed attempt(s), no success seen | endpoints: {endpoints}{agent}"));
+                        $"[WEB] [HIGH] [{bursts[0].Start:yyyy-MM-dd HH:mm:ss} → {bursts[^1].End:yyyy-MM-dd HH:mm:ss} UTC] " +
+                        $"Web login brute force: {ip} made {inBursts} failed attempt(s), peak {peak.Count} in {peak.Span}, no success seen after a burst " +
+                        $"| endpoints: {endpoints}{agent}" + (inBursts < s.Failures ? $" | {s.Failures} failures in total" : "")));
                 }
             }
 
@@ -116,10 +123,8 @@ namespace CsirtTriage.Core.Uac
             public DateTime FirstFailure, LastFailure;
             public HashSet<string> Endpoints { get; } = new(StringComparer.OrdinalIgnoreCase);
             public HashSet<string> Agents { get; } = new(StringComparer.Ordinal);
-            public DateTime SuccessAt;
-            public string SuccessPath = "";
-            public int SuccessStatus;
-            public int FailuresBeforeSuccess;
+            public List<DateTime> Times { get; } = new();
+            public List<(DateTime Time, string Path, int Code)> Successes { get; } = new();
         }
     }
 }

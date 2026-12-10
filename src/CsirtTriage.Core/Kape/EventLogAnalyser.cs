@@ -45,7 +45,14 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
 
     private readonly FindingAggregator _agg = new();
     private readonly List<(string User, string Caller, DateTime? Time)> _lockouts = new();
-    private readonly Dictionary<string, (int Count, DateTime? First, DateTime? Last, HashSet<string> Users)> _failures = new(StringComparer.OrdinalIgnoreCase);
+    private sealed class Failures
+    {
+        public int Count;
+        public DateTime? First, Last;
+        public readonly HashSet<string> Users = new(StringComparer.OrdinalIgnoreCase);
+        public readonly List<DateTime?> Times = new();
+    }
+    private readonly Dictionary<string, Failures> _failures = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(string Src, string User, DateTime? Time, string Type)> _successes = new();
     // Client name → IP pairs (4624 WorkstationName/IpAddress, 4778 ClientName/ClientAddress): where the
     // client name is this host's own name, the IP is this host's own address
@@ -464,16 +471,15 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
     {
         var src = SourceKey(StripIpPrefix(ip), ws);
         if (src.Length == 0) return;
-        _failures.TryGetValue(src, out var f);
-        f.Users ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!_failures.TryGetValue(src, out var f)) _failures[src] = f = new Failures();
         f.Count++;
+        f.Times.Add(e.Time);
         if (e.Time.HasValue)
         {
             if (f.First == null || e.Time < f.First) f.First = e.Time;
             if (f.Last == null || e.Time > f.Last) f.Last = e.Time;
         }
         if (f.Users.Count < 50 && user.Length > 0) f.Users.Add(user);
-        _failures[src] = f;
     }
 
     private void ExplicitCreds(Ev e)
@@ -956,6 +962,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
         LearnOwnIps(ctx);
         RdpFromSelf(ctx);
         int threshold = Math.Max(1, ctx.Config.BruteForceThreshold);
+        int window = Math.Max(0, ctx.Config.BruteForceWindowMinutes);
         foreach (var (src, f) in _failures)
         {
             // Password spray: many accounts, few tries each (also below the brute force threshold)
@@ -971,28 +978,39 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
                     Artifact = "Security.evtx",
                 });
             }
-            if (f.Count < threshold) continue;
+            var bursts = BruteWindow.Find(f.Times, threshold, window);
+            if (bursts.Count == 0) continue;
             var users = string.Join(", ", f.Users.Take(8)) + (f.Users.Count > 8 ? $" (+{f.Users.Count - 8} more)" : "");
             var ip = src.Split(' ')[0];
             bool external = DetectionRules.IsExternalIp(ip);
+            int inBursts = bursts.Sum(b => b.Count);
+            var peak = bursts.MaxBy(b => b.Count)!;
+            bool timed = peak.Start != DateTime.MinValue;
             ctx.Add(new Finding
             {
-                Severity = Severity.High, TimeUtc = f.First, LastUtc = f.Last, Count = f.Count, Source = Source,
-                Category = "Brute force", Text = $"Brute force: {f.Count} failed logon(s) from {(external ? "external " : "")}{src} against {f.Users.Count} account(s)",
-                Detail = users, Artifact = "Security.evtx",
+                Severity = Severity.High, TimeUtc = timed ? bursts[0].Start : f.First, LastUtc = timed ? bursts[^1].End : f.Last, Count = inBursts, Source = Source,
+                Category = "Brute force",
+                Text = $"Brute force: {inBursts} failed logon(s) from {(external ? "external " : "")}{src} against {f.Users.Count} account(s)" +
+                       (timed ? $", {bursts.Count} burst(s), peak {peak.Count} in {peak.Span}" : ""),
+                Detail = users + (inBursts < f.Count ? $" | {f.Count} failures in total, {f.Count - inBursts} outside the {window} min window" : ""),
+                Artifact = "Security.evtx",
             });
 
-            // Success from the same source after the failures started
-            foreach (var g in _successes.Where(s => s.Src.Equals(src, StringComparison.OrdinalIgnoreCase)
-                                                  && (f.First == null || s.Time >= f.First))
+            // Success from the same source during a burst or within one window after it
+            var times = f.Times.Where(t => t.HasValue).Select(t => t!.Value).ToList();
+            foreach (var g in _successes.Where(s => s.Src.Equals(src, StringComparison.OrdinalIgnoreCase))
+                                        .Select(s => (s.User, s.Time, s.Type, Burst: timed ? BruteWindow.Before(bursts, s.Time, window) : null))
+                                        .Where(s => s.Burst != null)
                                         .GroupBy(s => s.User, StringComparer.OrdinalIgnoreCase))
             {
-                var firstOk = g.Min(x => x.Time);
+                var first = g.OrderBy(x => x.Time).First();
+                int before = BruteWindow.CountUntil(times, first.Burst!, first.Time!.Value);
                 ctx.Add(new Finding
                 {
-                    Severity = Severity.Critical, TimeUtc = firstOk, LastUtc = g.Max(x => x.Time), Count = g.Count(), Source = Source,
+                    Severity = Severity.Critical, TimeUtc = first.Time, LastUtc = g.Max(x => x.Time), Count = g.Count(), Source = Source,
                     Category = "Brute force succeeded",
-                    Text = $"Brute force succeeded: {g.Key} logged on (type {g.First().Type}) from {src} after {f.Count} failed attempt(s)",
+                    Text = $"Brute force succeeded: {g.Key} logged on (type {first.Type}) from {src} after {before} failed attempt(s) " +
+                           $"in {new Burst(first.Burst!.Start, first.Time.Value, before).Span}",
                     Artifact = "Security.evtx",
                 });
             }

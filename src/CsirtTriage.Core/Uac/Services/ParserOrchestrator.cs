@@ -217,7 +217,7 @@ public class ParserOrchestrator
         var ipLogs = new Dictionary<string, Dictionary<string, int>>();
         var fileCounts = new Dictionary<string, int>();
         var perFileTimestamps = new Dictionary<string, Dictionary<string, (DateTime, DateTime)>>();
-        var sessionTracker = new SessionTracker();
+        var sessionTracker = new SessionTracker(_config.BruteForceThreshold, _config.BruteForceWindowMinutes);
 
         void Parse(string baseName, LogFileParser parser, string label)
         {
@@ -262,7 +262,7 @@ public class ParserOrchestrator
             using var webCsv = CreateCsv(
                 Path.Combine(_processedDir, "Normalized_WEB.csv"), append: false);
             var webParser = new WebLogParser();
-            var webBfd = new WebBruteForceDetector();  // shared across all web files
+            var webBfd = new WebBruteForceDetector(_config.WebBruteForceThreshold, _config.BruteForceWindowMinutes);  // shared across all web files
             TryAttach(webParser, webCsv);
             TryAttach(webParser, hostname);
             webParser.SetHostUtcOffset(_currentHostUtcOffset);
@@ -925,7 +925,11 @@ public class ParserOrchestrator
 
             var csvPath = Path.Combine(_processedDir, $"Normalized_{logKey.Replace(".", "_")}.csv");
             using var csv = CreateCsv(csvPath, append: false);
-            var parser = new AuthSecureLogParser();
+            var parser = new AuthSecureLogParser
+            {
+                BruteForceThreshold = _config.BruteForceThreshold,
+                BruteForceWindowMinutes = _config.BruteForceWindowMinutes,
+            };
             TryAttach(parser, sessionTracker);
             TryAttach(parser, csv);
             parser.SetHostUtcOffset(_currentHostUtcOffset);

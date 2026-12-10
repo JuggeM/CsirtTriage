@@ -78,6 +78,9 @@ public class AnalyserConfig
 
     /// <summary>Failed logons from one source before it is flagged as brute force.</summary>
     public int BruteForceThreshold { get; set; } = 10;
+    /// <summary>The failures must fall within this many minutes (0 = no window). A success counts as
+    /// "brute force succeeded" only during a burst or within one window after it.</summary>
+    public int BruteForceWindowMinutes { get; set; } = BruteWindow.DefaultMinutes;
 
     /// <summary>$MFT / $J: only flag files created within this many days of the newest event (0 = no limit).</summary>
     public int FileSystemRecencyDays { get; set; } = 0;

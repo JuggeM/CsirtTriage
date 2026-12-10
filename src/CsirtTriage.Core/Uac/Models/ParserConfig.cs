@@ -67,7 +67,14 @@ public class ParserConfig
     /// <summary>Failed login count before an IP is flagged as brute-force.</summary>
     public int BruteForceThreshold { get; set; } = 5;
 
-    /// <summary>Requests-per-minute before a web IP is flagged.</summary>
+    /// <summary>The failed logins must fall within this many minutes (0 = no window). A success counts
+    /// as "brute force succeeded" only during a burst or within one window after it. Also used for web logins.</summary>
+    public int BruteForceWindowMinutes { get; set; } = BruteWindow.DefaultMinutes;
+
+    /// <summary>Failed web logins (login POSTs, 401/403 on admin pages) from one IP within the window.</summary>
+    public int WebBruteForceThreshold { get; set; } = 10;
+
+    /// <summary>Not used any more (kept so older settings files still load); see <see cref="WebBruteForceThreshold"/>.</summary>
     public int WebBruteForceRpm { get; set; } = 50;
 
     // ── Keyword lists ────────────────────────────────────────────────

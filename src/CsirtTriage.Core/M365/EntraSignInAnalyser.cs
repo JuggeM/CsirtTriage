@@ -129,15 +129,28 @@ public sealed class EntraSignInAnalyser
         }
 
         // Brute force, and brute force that succeeded
-        foreach (var g in list.Where(s => BadPassword.Contains(s.ErrorCode)).GroupBy(s => s.Ip).Where(g => g.Count() >= _cfg.BruteForceThreshold))
+        int window = Math.Max(0, _cfg.BruteForceWindowMinutes);
+        foreach (var g in list.Where(s => BadPassword.Contains(s.ErrorCode) && s.TimeUtc.HasValue).GroupBy(s => s.Ip).Where(g => g.Count() >= _cfg.BruteForceThreshold))
         {
-            var last = g.Last().TimeUtc!.Value;
-            var after = ok.FirstOrDefault(s => s.TimeUtc >= last && s.Ip == g.Key);
-            Add(after != null ? Severity.Critical : Severity.Medium, g.First(), after?.TimeUtc ?? last, g.Count(), "Brute force",
-                after != null
-                    ? $"Brute force succeeded: {user} signed in from {g.Key} after {g.Count()} failed attempt(s)"
-                    : $"Brute force: {g.Count()} failed sign-in(s) for {user} from {g.Key}, no success from that IP",
-                $"{Where(g.First())}; error {g.First().ErrorCode}");
+            var times = g.Select(s => s.TimeUtc!.Value).ToList();
+            var bursts = BruteWindow.Find(times, _cfg.BruteForceThreshold, window);
+            if (bursts.Count == 0) continue;
+            var after = ok.Where(s => s.Ip == g.Key && s.TimeUtc.HasValue).OrderBy(s => s.TimeUtc)
+                          .Select(s => (s, Burst: BruteWindow.Before(bursts, s.TimeUtc, window))).FirstOrDefault(x => x.Burst != null);
+            int inBursts = bursts.Sum(b => b.Count);
+            var peak = bursts.MaxBy(b => b.Count)!;
+            var firstFail = g.First(s => s.TimeUtc == bursts[0].Start);
+            if (after.Burst != null)
+            {
+                int n = BruteWindow.CountUntil(times, after.Burst, after.s.TimeUtc!.Value);
+                Add(Severity.Critical, g.First(s => s.TimeUtc == after.Burst.Start), after.s.TimeUtc, n, "Brute force",
+                    $"Brute force succeeded: {user} signed in from {g.Key} after {n} failed attempt(s) in {new Burst(after.Burst.Start, after.s.TimeUtc.Value, n).Span}",
+                    $"{Where(firstFail)}; error {firstFail.ErrorCode}");
+            }
+            else
+                Add(Severity.Medium, firstFail, bursts[^1].End, inBursts, "Brute force",
+                    $"Brute force: {inBursts} failed sign-in(s) for {user} from {g.Key}, peak {peak.Count} in {peak.Span}, no success from that IP after a burst",
+                    $"{Where(firstFail)}; error {firstFail.ErrorCode}" + (inBursts < times.Count ? $"; {times.Count} failures in total" : ""));
         }
 
         // Blocked by Conditional Access, and risky sign-ins

@@ -184,6 +184,18 @@ Thresholds are in **Settings → Microsoft 365 detection**; user agents, hidden 
 
 **[What to collect from Microsoft 365, how, and what each finding means → docs/M365.md](docs/M365.md)**
 
+### Brute force time window
+
+Brute force is counted per source within a time window: a source is reported when it has at least the threshold of failed logons **within the window** (default 10 minutes), so a stale saved password failing once an hour is not brute force. A success is reported as **brute force succeeded** only when it comes during such a burst or within one window after it ends; a success hours later is not. The finding shows the number of bursts and the busiest one (for example "peak 30 in 3 min"), and the detail line gives the total when some failures fell outside a burst.
+
+| Settings section | Threshold | Applies to |
+|---|---|---|
+| Windows detection | Brute force: failed logons (default 10) | EVTX 4625/4771/4776 and the success after them, WEBLOG login brute force |
+| Linux / Unix detection (UAC) | SSH / login brute force (default 5), web login brute force (default 10) | auth.log / secure, sessions, web access logs |
+| Microsoft 365 detection | Brute force: failed sign-ins (default 10) | M365-SIGNIN and ENTRA-SIGNIN |
+
+Each section has its own **Brute force time window** (minutes, 0 = no window: all failures count, as before 0.3.12). The Linux thresholds in Settings were not used before 0.3.12; the SSH and web brute force checks had fixed limits.
+
 KAPE detection patterns (tools, staging folders, command lines, web attacks, suspicious domains) are in `rules.json` next to the exe, so analysts can edit them; **Settings → Windows detection** reloads it.
 
 ### Encoded commands

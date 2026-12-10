@@ -15,6 +15,11 @@ namespace CsirtTriage.Core.Uac.Parsers
         private SessionTracker _sessionTracker;
         public void AttachSessionTracker(SessionTracker tracker) => _sessionTracker = tracker;
 
+        /// <summary>Failed logons from one IP within <see cref="BruteForceWindowMinutes"/> that count as brute force (Settings).</summary>
+        public int BruteForceThreshold { get; set; } = 5;
+        /// <summary>Brute force time window in minutes (0 = no window).</summary>
+        public int BruteForceWindowMinutes { get; set; } = BruteWindow.DefaultMinutes;
+
         private NormalizedCsvWriter _normalizedWriter;
         public void AttachNormalizedWriter(NormalizedCsvWriter writer) => _normalizedWriter = writer;
 
@@ -47,10 +52,6 @@ namespace CsirtTriage.Core.Uac.Parsers
             "/bin/bash", "/bin/sh", "/usr/bin/bash", "/usr/bin/sh",
             "/bin/dash", "/bin/zsh", "/usr/bin/zsh", "bash", "sh", "su", "/bin/su", "/usr/bin/su",
         };
-
-        // Failed attempts from one IP before a success that counts as a
-        // successful brute force / password guess.
-        private const int BruteForceSuccessThreshold = 3;
 
         private static bool IsCriticalSudoCommand(string command)
         {
@@ -169,7 +170,6 @@ namespace CsirtTriage.Core.Uac.Parsers
             string logType = InferLogTypeFromPath(logFilePath);
 
             // Per-IP failed login tracking for brute-force detection
-            var failedLines = new List<string>();
             var failedLoginGroups = new Dictionary<string,
                 (int Count, DateTime First, DateTime Last)>();
 
@@ -182,7 +182,8 @@ namespace CsirtTriage.Core.Uac.Parsers
 
             // Failed attempts per source IP (all users) — used to spot a
             // success that follows a run of failures from the same IP.
-            var failuresByIp = new Dictionary<string, (int Count, DateTime First, HashSet<string> Users)>();
+            var failuresByIp = new Dictionary<string, List<(DateTime Time, string User)>>();
+            var reportedBursts = new HashSet<(string Ip, DateTime Start)>();
             var bruteSuccessFindings = new List<string>();
             var accountFindings = new List<string>();
 
@@ -249,14 +250,8 @@ namespace CsirtTriage.Core.Uac.Parsers
                     else
                         failedLoginGroups[groupKey] = (1, ts, ts);
 
-                    failedLines.Add(line);
-                    if (failuresByIp.TryGetValue(failIp, out var fip))
-                    {
-                        fip.Users.Add(failUser);
-                        failuresByIp[failIp] = (fip.Count + 1, ts < fip.First ? ts : fip.First, fip.Users);
-                    }
-                    else
-                        failuresByIp[failIp] = (1, ts, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { failUser });
+                    if (!failuresByIp.TryGetValue(failIp, out var fip)) failuresByIp[failIp] = fip = new();
+                    if (ts != DateTime.MinValue) fip.Add((ts, failUser));
                     IncrementPatternCount(patternCounts, "Failed login");
                     if (interestingIPs != null && !string.IsNullOrEmpty(failIp))
                         IncrementIPCount(interestingIPs, failIp);
@@ -290,18 +285,23 @@ namespace CsirtTriage.Core.Uac.Parsers
                     RegexOptions.IgnoreCase);
                 if (anyAcceptM.Success
                     && failuresByIp.TryGetValue(anyAcceptM.Groups["ip"].Value, out var priorFails)
-                    && priorFails.Count >= BruteForceSuccessThreshold)
+                    && priorFails.Count >= BruteForceThreshold)
                 {
-                    string okUser = anyAcceptM.Groups["user"].Value;
+                    // Only a success during a burst of failures, or within one window after it
+                    var bursts = BruteWindow.Find(priorFails.Select(f => f.Time), BruteForceThreshold, BruteForceWindowMinutes);
+                    var burst = BruteWindow.Before(bursts, ts, BruteForceWindowMinutes);
                     string okIp = anyAcceptM.Groups["ip"].Value;
-                    IncrementPatternCount(patternCounts, "Brute force succeeded");
-                    bruteSuccessFindings.Add(
-                        $"[AUTH] [CRITICAL] [{ts:yyyy-MM-dd HH:mm:ss} UTC] Brute force succeeded: " +
-                        $"{okUser} logged in from {okIp} ({anyAcceptM.Groups["method"].Value}) after " +
-                        $"{priorFails.Count} failed attempt(s) since {priorFails.First:yyyy-MM-dd HH:mm:ss} UTC " +
-                        $"(users tried: {string.Join(", ", priorFails.Users.OrderBy(u => u))})");
-                    // Count from zero again so a later burst is reported separately.
-                    failuresByIp.Remove(okIp);
+                    if (burst != null && reportedBursts.Add((okIp, burst.Start)))
+                    {
+                        string okUser = anyAcceptM.Groups["user"].Value;
+                        var tried = priorFails.Where(f => f.Time >= burst.Start && f.Time <= ts).ToList();
+                        IncrementPatternCount(patternCounts, "Brute force succeeded");
+                        bruteSuccessFindings.Add(
+                            $"[AUTH] [CRITICAL] [{ts:yyyy-MM-dd HH:mm:ss} UTC] Brute force succeeded: " +
+                            $"{okUser} logged in from {okIp} ({anyAcceptM.Groups["method"].Value}) after " +
+                            $"{tried.Count} failed attempt(s) in {new Burst(burst.Start, ts, tried.Count).Span} since {burst.Start:yyyy-MM-dd HH:mm:ss} UTC " +
+                            $"(users tried: {string.Join(", ", tried.Select(f => f.User).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(u => u))})");
+                    }
                 }
 
                 // ── Account / group creation (persistence) ───────────
@@ -397,7 +397,8 @@ namespace CsirtTriage.Core.Uac.Parsers
 
             // ── Emit top brute-force sources ──────────────────────────
             // BruteForceDetector does the heavy lifting; we just add its output
-            var bruteFindings = BruteForceDetector.AnalyzeFailedLogins(failedLines);
+            var bruteFindings = BruteForceDetector.AnalyzeFailedLogins(
+                failuresByIp.SelectMany(kv => kv.Value.Select(f => (kv.Key, f.Time))), BruteForceThreshold, BruteForceWindowMinutes);
             foreach (var bf in bruteFindings)
                 findings.Add($"[AUTH] [BRUTEFORCE] {bf}");
 

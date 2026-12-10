@@ -86,6 +86,10 @@ $users = 'administrator', 'admin', 'jdoe', 'test', 'scanner'
 1..30 | ForEach-Object {
     $ev += Ev $d0.AddSeconds($_ * 7) 4625 'Security' $SecProv $ws ([ordered]@{ TargetUserName = $users[$_ % 5]; TargetDomainName = 'CORP'; Status = '0xc000006d'; FailureReason = '%%2313'; LogonType = '3'; WorkstationName = 'kali'; IpAddress = '203.0.113.45'; IpPort = '0' })
 }
+# A mistyped password once an hour (stale saved credential): spread over 12 hours, so no brute force
+1..12 | ForEach-Object {
+    $ev += Ev $d0.AddHours(-30 + $_) 4625 'Security' $SecProv $ws ([ordered]@{ TargetUserName = 'svc_print'; TargetDomainName = 'CORP'; Status = '0xc000006d'; FailureReason = '%%2313'; LogonType = '3'; WorkstationName = 'PRN01'; IpAddress = '10.10.5.77'; IpPort = '0' })
+}
 $tIn = $d0.AddMinutes(5)
 $ev += Logon $tIn $ws 'jdoe' '10' '203.0.113.45' 'kali' '0x3E7A1'
 # The RDP session: logoff 42 minutes later (Security), disconnect then logoff (LocalSessionManager)

@@ -27,6 +27,9 @@ public sealed class UalAnalyser
 
     // Sign-ins: per (user, ip) failures then success; per ip the accounts tried; per user the IPs per day
     private readonly Dictionary<(string User, string Ip), (int Failed, DateTime? First, DateTime? Last)> _failed = new();
+    private readonly Dictionary<(string User, string Ip), List<DateTime?>> _failedTimes = new();
+    // Successful sign-ins from user+IP pairs that also failed; Complete matches them against the bursts
+    private readonly Dictionary<(string User, string Ip), List<(DateTime Time, string User, string Detail, string File)>> _okAfterFail = new();
     private readonly Dictionary<string, (HashSet<string> Users, int Count, DateTime? First, DateTime? Last)> _failedByIp = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string User, DateTime Day), HashSet<string>> _ipsPerDay = new();
     private readonly Dictionary<(string User, DateTime Hour), (int Count, string Ip)> _downloads = new();
@@ -65,7 +68,9 @@ public sealed class UalAnalyser
             if (ip.Length == 0) return;
             var k = (user.ToLowerInvariant(), ip);
             var f = _failed.GetValueOrDefault(k);
-            _failed[k] = (f.Failed + 1, f.First ?? r.TimeUtc, r.TimeUtc);
+            _failed[k] = (f.Failed + 1, Min(f.First, r.TimeUtc), Max(f.Last, r.TimeUtc));
+            if (!_failedTimes.TryGetValue(k, out var ft)) _failedTimes[k] = ft = new();
+            ft.Add(r.TimeUtc);
             var b = _failedByIp.GetValueOrDefault(ip);
             b.Users ??= new(StringComparer.OrdinalIgnoreCase);
             b.Users.Add(user);
@@ -84,12 +89,10 @@ public sealed class UalAnalyser
                 set.Add(ip);
             }
             var key = (user.ToLowerInvariant(), ip);
-            if (_failed.TryGetValue(key, out var before) && before.Failed >= _cfg.BruteForceThreshold)
+            if (r.TimeUtc is DateTime okAt)
             {
-                _agg.Add($"bfok|{key}", Severity.Critical, r.TimeUtc, SignIn, "Brute force succeeded",
-                    $"Brute force succeeded: {user} signed in from {ip} after {before.Failed} failed attempt(s) since {Fmt(before.First)} UTC",
-                    UaDetail(r), r.File);
-                _failed.Remove(key);
+                if (!_okAfterFail.TryGetValue(key, out var oks)) _okAfterFail[key] = oks = new();
+                if (oks.Count < 1000) oks.Add((okAt, user, UaDetail(r), r.File));
             }
         }
         if (r.UserAgent.Length > 0 && _rules.SuspiciousUserAgents.Match(r.UserAgent) is { Success: true } m)
@@ -360,12 +363,39 @@ public sealed class UalAnalyser
     // ── Patterns over all records ────────────────────────────────────
     public void Complete()
     {
+        int window = Math.Max(0, _cfg.BruteForceWindowMinutes);
         foreach (var ((user, ip), f) in _failed.Where(kv => kv.Value.Failed >= _cfg.BruteForceThreshold))
+        {
+            var times = _failedTimes[(user, ip)];
+            var bursts = BruteWindow.Find(times, _cfg.BruteForceThreshold, window);
+            if (bursts.Count == 0) continue;
+            bool timed = bursts[0].Start != DateTime.MinValue;
+            var ok = timed && _okAfterFail.TryGetValue((user, ip), out var oks)
+                ? oks.OrderBy(o => o.Time).Select(o => (o, Burst: BruteWindow.Before(bursts, o.Time, window))).FirstOrDefault(x => x.Burst != null)
+                : default;
+            if (ok.Burst != null)
+            {
+                int n = BruteWindow.CountUntil(times.Where(t => t.HasValue).Select(t => t!.Value), ok.Burst, ok.o.Time);
+                _ctx.Add(new Finding
+                {
+                    Severity = Severity.Critical, TimeUtc = ok.o.Time, Source = SignIn, Category = "Brute force succeeded",
+                    Text = $"Brute force succeeded: {ok.o.User} signed in from {ip} after {n} failed attempt(s) in {new Burst(ok.Burst.Start, ok.o.Time, n).Span} " +
+                           $"since {Fmt(ok.Burst.Start)} UTC",
+                    Detail = ok.o.Detail, Artifact = System.IO.Path.GetFileName(ok.o.File),
+                });
+                continue;
+            }
+            int inBursts = bursts.Sum(b => b.Count);
+            var peak = bursts.MaxBy(b => b.Count)!;
             _ctx.Add(new Finding
             {
-                Severity = Severity.Medium, TimeUtc = f.First, LastUtc = f.Last, Count = f.Failed, Source = SignIn, Category = "Brute force",
-                Text = $"Brute force: {f.Failed} failed sign-in(s) for {user} from {ip}, no success from that IP",
+                Severity = Severity.Medium, TimeUtc = timed ? bursts[0].Start : f.First, LastUtc = timed ? bursts[^1].End : f.Last, Count = inBursts, Source = SignIn,
+                Category = "Brute force",
+                Text = $"Brute force: {inBursts} failed sign-in(s) for {user} from {ip}" + (timed ? $", peak {peak.Count} in {peak.Span}" : "") +
+                       ", no success from that IP after a burst",
+                Detail = inBursts < f.Failed ? $"{f.Failed} failures in total" : "",
             });
+        }
         foreach (var (ip, b) in _failedByIp.Where(kv => kv.Value.Users.Count >= _cfg.SprayAccounts))
             _ctx.Add(new Finding
             {
@@ -420,5 +450,7 @@ public sealed class UalAnalyser
 
     private static string FirstOf(params string[] values) => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? "";
     private static string Short(string s, int max) => s.Length > max ? s[..(max - 1)] + "…" : s;
+    private static DateTime? Min(DateTime? a, DateTime? b) => a == null ? b : b == null ? a : a < b ? a : b;
+    private static DateTime? Max(DateTime? a, DateTime? b) => a == null ? b : b == null ? a : a > b ? a : b;
     private static string Fmt(DateTime? t) => t?.ToString("yyyy-MM-dd HH:mm:ss") ?? "?";
 }

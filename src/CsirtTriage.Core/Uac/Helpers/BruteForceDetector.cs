@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace CsirtTriage.Core.Uac
@@ -8,7 +9,7 @@ namespace CsirtTriage.Core.Uac
     /// Detects SSH/login brute-force attempts from a list of failed login lines.
     /// Preserves all patterns from both the original and new-project versions.
     /// The threshold parameter replaces the old ParserConfiguration.Instance dependency
-    /// so the analyst's UI setting is honoured — defaults to 5 if not supplied.
+    /// so the analyst's UI setting is honoured â€” defaults to 5 if not supplied.
     /// </summary>
     public static class BruteForceDetector
     {
@@ -27,58 +28,29 @@ namespace CsirtTriage.Core.Uac
         };
 
         /// <summary>
-        /// Analyse failed login lines and return brute-force findings.
-        /// Pass Config.BruteForceThreshold from the orchestrator to honour the analyst's UI setting.
-        /// Defaults to 5 if not supplied (matches original hardcoded behaviour).
+        /// Brute force findings from parsed failed logons: an IP counts when it has at least
+        /// <paramref name="threshold"/> failures within <paramref name="windowMinutes"/>
+        /// (0 = no window). Thresholds come from the Settings page (Linux / UAC section).
         /// </summary>
-        public static List<string> AnalyzeFailedLogins(List<string> failedLines, int threshold = 5)
+        public static List<string> AnalyzeFailedLogins(
+            IEnumerable<(string Ip, DateTime Time)> failures, int threshold = 5, int windowMinutes = BruteWindow.DefaultMinutes)
         {
-            var bruteForceFindings = new List<string>();
-
-            if (failedLines == null || failedLines.Count == 0)
-                return bruteForceFindings;
-
-            // Use threshold floor of 1 to avoid accidentally suppressing all findings
+            var findings = new List<string>();
             if (threshold < 1) threshold = 5;
-
-            var ipFailureCounts = new Dictionary<string, int>();
-            var ipFirstTimestamps = new Dictionary<string, string>();
-
-            foreach (var line in failedLines)
+            foreach (var g in failures.Where(f => !string.IsNullOrEmpty(f.Ip)).GroupBy(f => f.Ip))
             {
-                foreach (var pattern in DefaultPatterns.Values)
-                {
-                    Match match;
-                    try { match = Regex.Match(line, pattern); }
-                    catch { continue; }
-
-                    if (!match.Success) continue;
-
-                    string ip = match.Groups["ip"].Value;
-                    string timestamp = match.Groups["timestamp"].Value;
-
-                    if (!ipFailureCounts.ContainsKey(ip))
-                    {
-                        ipFailureCounts[ip] = 0;
-                        ipFirstTimestamps[ip] = timestamp;
-                    }
-
-                    ipFailureCounts[ip]++;
-                    break;  // stop at first matching pattern — avoid double-counting
-                }
+                var all = g.Select(f => f.Time).ToList();
+                if (all.Count < threshold) continue;
+                var bursts = BruteWindow.Find(all, threshold, windowMinutes);
+                if (bursts.Count == 0) continue;
+                int inBursts = bursts.Sum(b => b.Count);
+                var peak = bursts.MaxBy(b => b.Count)!;
+                findings.Add(
+                    $"Possible Brute-force Detected from IP {g.Key} - {inBursts} failures in {bursts.Count} burst(s), " +
+                    $"peak {peak.Count} in {peak.Span} ({bursts[0].Start:yyyy-MM-dd HH:mm:ss} â†’ {bursts[^1].End:yyyy-MM-dd HH:mm:ss} UTC)" +
+                    (inBursts < all.Count ? $", {all.Count} failures in total" : ""));
             }
-
-            foreach (var kvp in ipFailureCounts)
-            {
-                if (kvp.Value >= threshold)
-                {
-                    bruteForceFindings.Add(
-                        $"Possible Brute-force Detected from IP {kvp.Key} " +
-                        $"- {kvp.Value} failures since {ipFirstTimestamps[kvp.Key]}");
-                }
-            }
-
-            return bruteForceFindings;
+            return findings;
         }
     }
 }

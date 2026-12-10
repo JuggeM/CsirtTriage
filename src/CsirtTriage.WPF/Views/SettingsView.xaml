@@ -61,8 +61,10 @@
             <StackPanel>
                 <TextBlock Text="SSH / login brute force: failed attempts from one source" Style="{StaticResource FieldLabel}"/>
                 <TextBox Text="{Binding Settings.Uac.BruteForceThreshold, UpdateSourceTrigger=LostFocus}" Style="{StaticResource Number}"/>
-                <TextBlock Text="Web brute force: requests per minute to a login page from one source" Style="{StaticResource FieldLabel}"/>
-                <TextBox Text="{Binding Settings.Uac.WebBruteForceRpm, UpdateSourceTrigger=LostFocus}" Style="{StaticResource Number}"/>
+                <TextBlock Text="Web login brute force: failed logins (login POSTs, 401/403 on admin pages) from one source" Style="{StaticResource FieldLabel}"/>
+                <TextBox Text="{Binding Settings.Uac.WebBruteForceThreshold, UpdateSourceTrigger=LostFocus}" Style="{StaticResource Number}"/>
+                <TextBlock Text="Brute force time window: the failures must fall within this many minutes, and a success counts as brute force succeeded only during or right after such a burst (0 = no window)" Style="{StaticResource FieldLabel}" TextWrapping="Wrap"/>
+                <TextBox Text="{Binding Settings.Uac.BruteForceWindowMinutes, UpdateSourceTrigger=LostFocus}" Style="{StaticResource Number}"/>
                 <TextBlock Text=" " Style="{StaticResource Hint}"/>
 
                 <TextBlock Text="Rank 1 keywords — HIGH when a log line contains one (one per line)" Style="{StaticResource FieldLabel}"/>
@@ -100,6 +102,8 @@
             <StackPanel>
                 <TextBlock Text="Brute force: failed sign-ins for one account from one IP" Style="{StaticResource FieldLabel}"/>
                 <TextBox Text="{Binding Settings.M365.BruteForceThreshold, UpdateSourceTrigger=LostFocus}" Style="{StaticResource Number}"/>
+                <TextBlock Text="Brute force time window: the failures must fall within this many minutes, and a success counts as brute force succeeded only during or right after such a burst (0 = no window)" Style="{StaticResource FieldLabel}" TextWrapping="Wrap"/>
+                <TextBox Text="{Binding Settings.M365.BruteForceWindowMinutes, UpdateSourceTrigger=LostFocus}" Style="{StaticResource Number}"/>
                 <TextBlock Text="Password spray: accounts with failed sign-ins from one IP" Style="{StaticResource FieldLabel}"/>
                 <TextBox Text="{Binding Settings.M365.SprayAccounts, UpdateSourceTrigger=LostFocus}" Style="{StaticResource Number}"/>
                 <TextBlock Text="Different IPs one account signs in from in a day" Style="{StaticResource FieldLabel}"/>
@@ -145,8 +149,10 @@
                     </TextBlock.Style>
                 </TextBlock>
 
-                <TextBlock Text="Brute force: failed logons from one source" Style="{StaticResource FieldLabel}"/>
+                <TextBlock Text="Brute force: failed logons (and web logins) from one source" Style="{StaticResource FieldLabel}"/>
                 <TextBox Text="{Binding Settings.Kape.BruteForceThreshold, UpdateSourceTrigger=LostFocus}" Style="{StaticResource Number}"/>
+                <TextBlock Text="Brute force time window: the failures must fall within this many minutes, and a success counts as brute force succeeded only during or right after such a burst (0 = no window)" Style="{StaticResource FieldLabel}" TextWrapping="Wrap"/>
+                <TextBox Text="{Binding Settings.Kape.BruteForceWindowMinutes, UpdateSourceTrigger=LostFocus}" Style="{StaticResource Number}"/>
                 <TextBlock Text="$MFT: only list lower-severity files created within this many days of the newest file (0 = all)" Style="{StaticResource FieldLabel}"/>
                 <TextBox Text="{Binding Settings.Kape.FileSystemRecencyDays, UpdateSourceTrigger=LostFocus}" Style="{StaticResource Number}"/>
                 <TextBlock Text=" " Style="{StaticResource Hint}"/>

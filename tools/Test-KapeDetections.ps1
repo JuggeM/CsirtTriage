@@ -57,7 +57,8 @@ Write-Host "Findings: $($findings.Count) across $(@($findings | Select-Object -E
 
 Write-Host 'WS01 (RDP brute force, tools, exfiltration)'
 Expect WS01 CRITICAL EVTX 'Brute force succeeded: CORP\\jdoe'
-Expect WS01 HIGH EVTX 'Brute force: 30 failed logon'
+Expect WS01 HIGH EVTX 'Brute force: 30 failed logon\(s\) from external 203\.0\.113\.45.*peak 30 in 3 min'
+ExpectNone WS01 EVTX 'Brute force.*10\.10\.5\.77'
 Expect WS01 HIGH EVTX 'RDP logon for CORP\\svc_backup from this host''s own address 10\.10\.1\.21: likely tunnelled'
 Expect WS01 HIGH EVTX 'RDP logon for CORP\\helpdesk from loopback 127\.0\.0\.1'
 Expect WS01 HIGH EVTX 'RDP logon for CORP\\scanner from the default gateway 10\.10\.1\.1: RDP is port-forwarded'

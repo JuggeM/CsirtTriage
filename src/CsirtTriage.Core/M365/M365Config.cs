@@ -13,6 +13,9 @@ public class M365Config
 
     /// <summary>Failed sign-ins from one IP to one account before it counts as brute force.</summary>
     public int BruteForceThreshold { get; set; } = 10;
+    /// <summary>The failed sign-ins must fall within this many minutes (0 = no window). A success counts
+    /// as "brute force succeeded" only during a burst or within one window after it.</summary>
+    public int BruteForceWindowMinutes { get; set; } = BruteWindow.DefaultMinutes;
     /// <summary>Accounts with failed sign-ins from one IP before it counts as password spray.</summary>
     public int SprayAccounts { get; set; } = 5;
     /// <summary>Distinct IPs one account signs in from within 24 hours before it is flagged.</summary>

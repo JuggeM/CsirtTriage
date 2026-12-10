@@ -67,10 +67,11 @@ public sealed class WebLogAnalyser : IRawFileAnalyser
     private sealed class Brute
     {
         public int Failures;
-        public DateTime? FirstFailure, LastFailure, SuccessAt;
+        public DateTime? FirstFailure, LastFailure;
         public HashSet<string> Endpoints = new(StringComparer.OrdinalIgnoreCase);
-        public string Agent = "", SuccessPath = "";
-        public int SuccessStatus, FailuresBeforeSuccess;
+        public string Agent = "";
+        public List<DateTime?> Times = new();
+        public List<(DateTime Time, string Path, int Code)> Successes = new();
     }
 
     private readonly Dictionary<(string Ip, string Type), Group> _groups = new();
@@ -151,22 +152,33 @@ public sealed class WebLogAnalyser : IRawFileAnalyser
             });
 
         int threshold = Math.Max(1, ctx.Config.BruteForceThreshold);
+        int window = Math.Max(0, ctx.Config.BruteForceWindowMinutes);
         foreach (var (ip, b) in _brute.Where(kv => kv.Value.Failures >= threshold))
         {
+            var bursts = BruteWindow.Find(b.Times, threshold, window);
+            if (bursts.Count == 0) continue;
+            int inBursts = bursts.Sum(x => x.Count);
+            var peak = bursts.MaxBy(x => x.Count)!;
+            bool timed = peak.Start != DateTime.MinValue;
             var endpoints = string.Join(", ", b.Endpoints.Take(5)) + (b.Endpoints.Count > 5 ? $" (+{b.Endpoints.Count - 5} more)" : "");
             var detail = $"endpoints: {endpoints}" + (b.Agent.Length > 0 ? $" | user agent: {b.Agent}" : "");
-            ctx.Add(b.SuccessAt.HasValue
+            var times = b.Times.Where(t => t.HasValue).Select(t => t!.Value).ToList();
+            var ok = timed ? b.Successes.OrderBy(x => x.Time).Select(x => (x, Burst: BruteWindow.Before(bursts, x.Time, window)))
+                                        .FirstOrDefault(x => x.Burst != null) : default;
+            ctx.Add(ok.Burst != null
                 ? new Finding
                 {
-                    Severity = Severity.Critical, TimeUtc = b.SuccessAt, Source = Source, Category = "Web login brute force succeeded",
-                    Text = $"Web login brute force succeeded: {ip} got {b.SuccessStatus} on {b.SuccessPath} after {b.FailuresBeforeSuccess} failed attempt(s)",
+                    Severity = Severity.Critical, TimeUtc = ok.x.Time, Source = Source, Category = "Web login brute force succeeded",
+                    Text = $"Web login brute force succeeded: {ip} got {ok.x.Code} on {ok.x.Path} after {BruteWindow.CountUntil(times, ok.Burst, ok.x.Time)} failed attempt(s) " +
+                           $"in {new Burst(ok.Burst.Start, ok.x.Time, 0).Span}",
                     Detail = detail,
                 }
                 : new Finding
                 {
-                    Severity = Severity.High, TimeUtc = b.FirstFailure, LastUtc = b.LastFailure, Count = b.Failures, Source = Source, Category = "Web login brute force",
-                    Text = $"Web login brute force: {ip} made {b.Failures} failed attempt(s), no success seen",
-                    Detail = detail,
+                    Severity = Severity.High, TimeUtc = timed ? bursts[0].Start : b.FirstFailure, LastUtc = timed ? bursts[^1].End : b.LastFailure, Count = inBursts,
+                    Source = Source, Category = "Web login brute force",
+                    Text = $"Web login brute force: {ip} made {inBursts} failed attempt(s)" + (timed ? $", peak {peak.Count} in {peak.Span}" : "") + ", no success seen after a burst",
+                    Detail = detail + (inBursts < b.Failures ? $" | {b.Failures} failures in total" : ""),
                 });
         }
         _groups.Clear(); _scanners.Clear(); _brute.Clear();
@@ -214,6 +226,7 @@ public sealed class WebLogAnalyser : IRawFileAnalyser
         if (failed)
         {
             b.Failures++;
+            b.Times.Add(t);
             if (b.Endpoints.Count < 50) b.Endpoints.Add(path);
             if (t.HasValue)
             {
@@ -223,15 +236,10 @@ public sealed class WebLogAnalyser : IRawFileAnalyser
             if (b.Agent.Length == 0 && agent.Length > 0 && agent != "-") b.Agent = agent;
             return;
         }
-        bool success = !isXmlRpc && b.Failures >= Math.Max(1, threshold) && b.SuccessAt == null
+        // Candidate successes; Complete keeps the first that follows a burst of failures
+        bool success = !isXmlRpc && b.Failures > 0 && t.HasValue && b.Successes.Count < 500
                        && ((loginPost && code is 302 or 303) || (code is >= 200 and < 300 && protectedHit && b.Endpoints.Contains(path)));
-        if (success)
-        {
-            b.SuccessAt = t ?? b.LastFailure;
-            b.SuccessPath = path;
-            b.SuccessStatus = code;
-            b.FailuresBeforeSuccess = b.Failures;
-        }
+        if (success) b.Successes.Add((t!.Value, path, code));
     }
 
     // ── Parsing ──────────────────────────────────────────────────────

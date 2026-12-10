@@ -81,7 +81,9 @@ Check (-not (Get-ChildItem $processed -Recurse -Filter 'Findings.csv')) 'no anal
 Check ((Get-Content (Join-Path (Join-Path $level2 $web) 'host.txt') -Raw) -match 'Kind=UAC') 'host.txt records the collection type'
 
 Write-Host 'web01 detections'
-Has $web 'CRITICAL' 'AUTH' 'Brute force succeeded: root logged in from 203\.0\.113\.45'
+Has $web 'CRITICAL' 'AUTH' 'Brute force succeeded: root logged in from 203\.0\.113\.45 \(password\) after 6 failed attempt\(s\) in 6 min'
+Has $web 'HIGH' 'AUTH' 'Brute-force Detected from IP 203\.0\.113\.45 - 6 failures in 1 burst'
+Check (-not (Findings $web | Where-Object { ($_.Text + ' ' + $_.Detail) -match '(?i)brute.?force.*198\.51\.100\.77' })) "$web no brute force for 198.51.100.77 (7 failures, one an hour)"
 Has $web 'HIGH' 'AUTH' 'Account created: support'
 Has $web 'CRITICAL' 'WEB' 'Webshell command from 203\.0\.113\.45'
 Has $web 'CRITICAL' 'WEB' 'Web login brute force succeeded'

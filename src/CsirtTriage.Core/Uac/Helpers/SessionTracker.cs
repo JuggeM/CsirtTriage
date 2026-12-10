@@ -8,7 +8,9 @@ namespace CsirtTriage.Core.Uac
     {
         private readonly Dictionary<string, List<Session>> _allSessions = new();
         private readonly List<Session> _suspiciousSessions = new();
-        private readonly Dictionary<string, int> _failedAttemptsByIP = new();
+        private readonly Dictionary<string, List<DateTime>> _failedAttemptsByIP = new();
+        // Index of the oldest failure still inside the window, per IP (log lines come in time order)
+        private readonly Dictionary<string, int> _windowStart = new();
 
         /// <summary>
         /// Number of failed logins from a single IP before it is flagged as a
@@ -16,15 +18,25 @@ namespace CsirtTriage.Core.Uac
         /// </summary>
         private readonly int _bruteForceThreshold;
 
-        /// <summary>
-        /// Number of failed logins before a *successful* session from the same IP
-        /// is also flagged.  Always 2× the brute-force threshold.
-        /// </summary>
-        private int SuccessAfterBruteThreshold => _bruteForceThreshold * 2;
+        /// <summary>The failures must fall within this many minutes (0 = no window).</summary>
+        private readonly int _windowMinutes;
 
-        public SessionTracker(int bruteForceThreshold = 5)
+        public SessionTracker(int bruteForceThreshold = 5, int windowMinutes = BruteWindow.DefaultMinutes)
         {
             _bruteForceThreshold = Math.Max(1, bruteForceThreshold);
+            _windowMinutes = Math.Max(0, windowMinutes);
+        }
+
+        /// <summary>Failures from <paramref name="ip"/> in the window ending with the latest one.</summary>
+        private int FailuresInWindow(string ip)
+        {
+            var times = _failedAttemptsByIP[ip];
+            if (_windowMinutes <= 0) return times.Count;
+            var at = times[^1];
+            _windowStart.TryGetValue(ip, out var i);
+            while (i < times.Count - 1 && at - times[i] > TimeSpan.FromMinutes(_windowMinutes)) i++;
+            _windowStart[ip] = i;
+            return times.Count - i;
         }
 
         private static readonly HashSet<string> ServiceAccounts = new(StringComparer.OrdinalIgnoreCase)
@@ -86,7 +98,8 @@ namespace CsirtTriage.Core.Uac
         {
             if (!string.IsNullOrEmpty(ip) && ip != "N/A")
             {
-                _failedAttemptsByIP[ip] = _failedAttemptsByIP.TryGetValue(ip, out var prev) ? prev + 1 : 1;
+                if (!_failedAttemptsByIP.TryGetValue(ip, out var prev)) _failedAttemptsByIP[ip] = prev = new();
+                prev.Add(timestamp);
             }
 
             var failedSession = new Session
@@ -103,12 +116,12 @@ namespace CsirtTriage.Core.Uac
             };
 
             // Flag once the configurable threshold is reached.
-            if (!string.IsNullOrEmpty(ip) && ip != "N/A"
-                && _failedAttemptsByIP[ip] >= _bruteForceThreshold)
+            int recent = !string.IsNullOrEmpty(ip) && ip != "N/A" ? FailuresInWindow(ip) : 0;
+            if (recent >= _bruteForceThreshold)
             {
                 failedSession.IsSuspicious = true;
                 failedSession.SuspicionReason = SuspicionReason.MultipleFailures;
-                failedSession.Notes = $"Failed attempt #{_failedAttemptsByIP[ip]} from this IP";
+                failedSession.Notes = $"Failed attempt #{recent} from this IP{BruteWindow.WindowText(_windowMinutes)}";
             }
 
             string key = $"{user}|{ip ?? "NO_IP"}|{daemon ?? "UNKNOWN"}";
@@ -193,11 +206,11 @@ namespace CsirtTriage.Core.Uac
 
             // Successful login from an IP that previously triggered brute-force detection
             if (ip != "N/A"
-                && _failedAttemptsByIP.TryGetValue(ip, out var failCount)
-                && failCount >= SuccessAfterBruteThreshold)
+                && _failedAttemptsByIP.TryGetValue(ip, out var fails)
+                && BruteWindow.Before(BruteWindow.Find(fails, _bruteForceThreshold, _windowMinutes), session.StartTime, _windowMinutes) is { } burst)
             {
                 MarkSuspicious(session, SuspicionReason.MultipleFailures,
-                    $"IP has {failCount} failed attempts before this success");
+                    $"IP has {burst.Count} failed attempts in {burst.Span} just before this success");
             }
         }
 

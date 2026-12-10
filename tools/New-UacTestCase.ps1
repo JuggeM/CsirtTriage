@@ -143,6 +143,15 @@ function New-Collection([string]$name, [string]$host_, [string]$day) {
     Write-LfFile "$sys\etc\hostname" @($host_)
 
     Write-LfFile "$sys\var\log\auth.log" @(
+        # Slow guessing, one try an hour: below the brute force time window, so no brute force finding
+        ("Nov {0,2} 01:05:11 {1} sshd[900]: Failed password for ops from 198.51.100.77 port 40100 ssh2" -f $d, $host_)
+        ("Nov {0,2} 02:10:11 {1} sshd[901]: Failed password for ops from 198.51.100.77 port 40101 ssh2" -f $d, $host_)
+        ("Nov {0,2} 03:20:11 {1} sshd[902]: Failed password for ops from 198.51.100.77 port 40102 ssh2" -f $d, $host_)
+        ("Nov {0,2} 04:30:11 {1} sshd[903]: Failed password for ops from 198.51.100.77 port 40103 ssh2" -f $d, $host_)
+        ("Nov {0,2} 05:40:11 {1} sshd[904]: Failed password for ops from 198.51.100.77 port 40104 ssh2" -f $d, $host_)
+        ("Nov {0,2} 06:50:11 {1} sshd[905]: Failed password for ops from 198.51.100.77 port 40105 ssh2" -f $d, $host_)
+        ("Nov {0,2} 07:55:11 {1} sshd[906]: Failed password for ops from 198.51.100.77 port 40106 ssh2" -f $d, $host_)
+        ("Nov {0,2} 08:05:40 {1} sshd[990]: Accepted password for ops from 198.51.100.77 port 40190 ssh2" -f $d, $host_)
         ("Nov {0,2} 09:58:01 {1} sshd[1201]: Accepted publickey for deploy from 198.51.100.10 port 50122 ssh2: ED25519 SHA256:abc" -f $d, $host_)
         ("Nov {0,2} 09:58:01 {1} sshd[1201]: pam_unix(sshd:session): session opened for user deploy(uid=1001) by (uid=0)" -f $d, $host_)
         ("Nov {0,2} 10:15:22 {1} sshd[1310]: Failed password for root from 203.0.113.45 port 51122 ssh2" -f $d, $host_)
@@ -150,6 +159,8 @@ function New-Collection([string]$name, [string]$host_, [string]$day) {
         ("Nov {0,2} 10:15:29 {1} sshd[1310]: Failed password for root from 203.0.113.45 port 51122 ssh2" -f $d, $host_)
         ("Nov {0,2} 10:16:02 {1} sshd[1322]: Invalid user admin from 203.0.113.45 port 51190" -f $d, $host_)
         ("Nov {0,2} 10:16:04 {1} sshd[1322]: Failed password for invalid user admin from 203.0.113.45 port 51190 ssh2" -f $d, $host_)
+        ("Nov {0,2} 10:16:09 {1} sshd[1322]: Failed password for invalid user admin from 203.0.113.45 port 51190 ssh2" -f $d, $host_)
+        ("Nov {0,2} 10:16:15 {1} sshd[1330]: Failed password for root from 203.0.113.45 port 51202 ssh2" -f $d, $host_)
         ("Nov {0,2} 10:21:40 {1} sshd[1400]: Accepted password for root from 203.0.113.45 port 51344 ssh2" -f $d, $host_)
         ("Nov {0,2} 10:21:40 {1} sshd[1400]: pam_unix(sshd:session): session opened for user root(uid=0) by (uid=0)" -f $d, $host_)
         ("Nov {0,2} 10:22:11 {1} sudo:     root : TTY=pts/0 ; PWD=/root ; USER=root ; COMMAND=/usr/sbin/useradd -m -s /bin/bash support" -f $d, $host_)
