@@ -104,6 +104,9 @@ public static class CaseSummary
                           $"   users: {Trunc(string.Join(", ", g.Select(x => x.User).Distinct(StringComparer.OrdinalIgnoreCase)), 80)}   first {g.Min(x => x.First)}");
         sb.AppendLine();
 
+        // Scripts by type
+        sb.Append(ScriptSummary.Text(ScriptSummary.Build(hosts)));
+
         // IOC hits
         var iocHostsHit = hosts.Where(h => h.IocHits.Count > 0).ToList();
         if (iocHostsHit.Count > 0)

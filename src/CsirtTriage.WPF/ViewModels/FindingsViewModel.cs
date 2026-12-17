@@ -9,7 +9,8 @@ using CsirtTriage.Core.Reporting;
 namespace CsirtTriage.WPF.ViewModels;
 
 public sealed record FindingRow(DateTime? Time, string TimeText, string Host, string Collection, string Kind,
-                                string Severity, int Rank, string Source, int Count, string Text, string Detail, string Artifact)
+                                string Severity, int Rank, string Source, int Count, string Text, string Detail, string Artifact,
+                                string Type = "")
 {
     /// <summary>Sort key: findings without a time (history files, crontabs) come after the timed ones.</summary>
     public DateTime TimeSort => Time ?? DateTime.MaxValue;
@@ -69,6 +70,7 @@ public sealed class FindingsViewModel : ViewModelBase
         && (Source == All || r.Source.Equals(Source, StringComparison.OrdinalIgnoreCase))
         && (Search.Length == 0
             || r.Text.Contains(Search, StringComparison.OrdinalIgnoreCase)
+            || r.Type.Contains(Search, StringComparison.OrdinalIgnoreCase)
             || r.Detail.Contains(Search, StringComparison.OrdinalIgnoreCase)
             || r.Artifact.Contains(Search, StringComparison.OrdinalIgnoreCase));
 
@@ -113,7 +115,7 @@ public sealed class FindingsViewModel : ViewModelBase
                 if (f.Count < 10) continue;
                 var time = CaseSummary.ParseTime(f[0]);
                 Rows.Add(new FindingRow(time, f[0], info.Hostname, info.Collection, info.KindLabel, f[3], RankOf(f[3]), f[4],
-                    int.TryParse(f[6], out var n) ? n : 1, f[7], f[8], f[9]));
+                    int.TryParse(f[6], out var n) ? n : 1, f[7], f[8], f[9], f[5]));
                 hosts.Add(info.Hostname);
                 sources.Add(f[4]);
             }

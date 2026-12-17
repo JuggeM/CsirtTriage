@@ -18,6 +18,9 @@ public static class UacFindings
     private static readonly Regex CountRx = new(
         @"\(x(?<n>\d+)(?:,\s*last (?<b>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}))?\)", RegexOptions.Compiled);
 
+    // "Script /tmp/run.py [type: Downloader] (modified …)": the script type (LiveResponseTriage)
+    private static readonly Regex ScriptTypeRx = new(@"\bScript \S+ \[type: (?<t>[^\]]+)\]", RegexOptions.Compiled);
+
     public static Finding From(string source, string raw)
     {
         var p = KeyFindingsBuilder.Parse(source, raw);
@@ -51,6 +54,7 @@ public static class UacFindings
             LastUtc = last,
             Count = Math.Max(1, count),
             Source = p.Source,
+            Category = ScriptTypeRx.Match(raw) is { Success: true } st ? st.Groups["t"].Value : "",
             Text = title ?? p.Text,
             Detail = title != null ? p.Text : "",
         };

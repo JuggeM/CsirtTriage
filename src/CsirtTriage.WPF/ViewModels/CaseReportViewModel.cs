@@ -70,6 +70,9 @@ public class CaseReportViewModel : ViewModelBase
     public ObservableCollection<ReportFinding> Findings { get; } = new();
     /// <summary>The hosts and collections the report covers (shown above the bottom line).</summary>
     public ObservableCollection<ReportHost> Hosts { get; } = new();
+    /// <summary>Script files per host and type (ScriptSummary).</summary>
+    public ObservableCollection<ScriptSummary.Row> Scripts { get; } = new();
+    public bool HasScripts => Scripts.Count > 0;
 
     private string _title = "";
     public string Title { get => _title; set { if (SetField(ref _title, value)) MarkDirty(); } }
@@ -164,6 +167,9 @@ public class CaseReportViewModel : ViewModelBase
         foreach (var f in Findings) f.PropertyChanged -= Finding_Changed;
         Hosts.Clear();
         foreach (var h in data.Hosts) Hosts.Add(h);
+        Scripts.Clear();
+        foreach (var r in data.Scripts) Scripts.Add(r);
+        OnPropertyChanged(nameof(HasScripts));
         Findings.Clear();
         foreach (var f in data.Findings)
         {
@@ -197,6 +203,8 @@ public class CaseReportViewModel : ViewModelBase
         foreach (var f in Findings) f.PropertyChanged -= Finding_Changed;
         Findings.Clear();
         Hosts.Clear();
+        Scripts.Clear();
+        OnPropertyChanged(nameof(HasScripts));
         _data = null;
         _loadedFor = null;
         HasData = false;

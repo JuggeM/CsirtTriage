@@ -145,7 +145,7 @@ CsirtTriage.exe --case X:\INC-4711 [--name <case>] [--analyst <name>] [--paralle
 | SRUM | SrumECmd `NetworkUsages`, `AppResourceUseInfo` | Data sent out per app and user (exfiltration), tools that ran (details below) |
 | BROWSER | SQLECmd Chromium / Firefox history and downloads | Visits to file sharing, paste, tunnel and remote-access sites and raw IPs; risky downloads (details below) |
 | PSHISTORY | raw `ConsoleHost_history.txt` | Every PowerShell command typed, checked against the command-line rules (details below) |
-| SCRIPT | raw `.ps1/.py/.bat/.cmd/.vbs/.js/.hta/…` in staging folders, `.aspx/.php/.jsp` in the web root | Script content after decoding, checked with the command-line rules; webshell code (see *Encoded commands*) |
+| SCRIPT | raw `.ps1/.py/.bat/.cmd/.vbs/.js/.hta/…` in staging folders, `.aspx/.php/.jsp` in the web root | Script content after decoding, checked with the command-line rules; webshell code (see *Encoded commands*); a script type per file (see *Script types*) |
 | WEBLOG | raw IIS and Tomcat access logs | Webshells, uploads, Tomcat deploys, SQLi, traversal, ProxyShell, scanners, login brute force (details below) |
 | SIGMA | Hayabusa or Chainsaw CSV | One finding per Sigma rule hit, severity from the rule level (details below) |
 
@@ -183,6 +183,13 @@ Entra ID **sign-in log** exports (CSV, interactive and non-interactive, usually 
 Thresholds are in **Settings → Microsoft 365 detection**; user agents, hidden folders, BEC keywords, privileged roles, hosting providers' AS numbers and legacy client apps in the `m365` section of `rules.json`.
 
 **[What to collect from Microsoft 365, how, and what each finding means → docs/M365.md](docs/M365.md)**
+
+### Script types
+
+Every script file found (Windows: **SCRIPT**; Linux: *Script …* findings from `/tmp`, `/var/tmp`, `/dev/shm` and hidden scripts in home folders) gets a **Type** from its content and its decoded content: Webshell, Reverse shell, Credential theft, Ransomware / destruction, Cryptominer, Persistence, Defense evasion, Lateral movement, Exfiltration, Downloader, Reconnaissance (at least two different recon commands), Obfuscated loader (encoded, nothing else recognised) or Unclassified. A script can have several types, most serious first (`Persistence, Downloader`). The type is separate from the severity, which still comes from the rules.
+
+- The **Findings** grid has a **Type** column (the finding's category; for scripts, the script type). The search box also searches it.
+- **Scripts by type** per host (type, number of files, worst severity, the files) is in `CaseSummary.txt`, the case report in the app, and the HTML, Word and RTF exports. A script with two types counts under both.
 
 ### Brute force time window
 

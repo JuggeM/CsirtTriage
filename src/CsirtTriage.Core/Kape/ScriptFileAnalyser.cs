@@ -60,21 +60,25 @@ public sealed class ScriptFileAnalyser : IRawFileAnalyser
         if (web && WebshellRx.IsMatch(text))
             hits.Add(new DetectionRules.CmdHit("Webshell code (runs request input)", Severity.Critical));
         var dec = ScriptDecoder.Decode(text);
+        var types = ScriptClassifier.Classify(text, dec);
+        if (!web) types.Remove(ScriptClassifier.Webshell);
+        if (types.Count == 0) types.Add(ScriptClassifier.Unclassified);
+        var type = ScriptClassifier.Label(types);
 
         if (hits.Count > 0)
         {
             var sev = hits.Min(h => h.Severity);
             var labels = string.Join(", ", hits.Select(h => h.Label).Distinct());
-            _agg.Add($"script|{shown}", sev, written, Source, web ? "Web page with webshell code" : hits[0].Label,
+            _agg.Add($"script|{shown}", sev, written, Source, type,
                 $"{(web ? "Web page" : "Script")} {name} in {Folder(shown)}: {labels}",
                 $"{shown}: {Excerpt(text, hits)}{ScriptDecoder.Suffix(text, 1200)}", shown);
         }
         else if (dec is { Strong: true })
-            _agg.Add($"script|{shown}", Severity.Medium, written, Source, "Script with encoded content",
+            _agg.Add($"script|{shown}", Severity.Medium, written, Source, type,
                 $"Script {name} in {Folder(shown)} holds encoded content ({dec.StepText})",
                 $"{shown}{ScriptDecoder.Suffix(text, 1200)}", shown);
         else
-            _agg.Add($"script|{shown}", Severity.Suspicious, written, Source, "Script in a staging folder",
+            _agg.Add($"script|{shown}", Severity.Suspicious, written, Source, type,
                 $"{(web ? "Web page" : "Script")} {name} in {Folder(shown)}", $"{shown}: {Flat(text, 300)}", shown);
     }
 

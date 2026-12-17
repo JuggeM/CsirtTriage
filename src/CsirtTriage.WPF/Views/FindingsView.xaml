@@ -73,6 +73,7 @@
                 <DataGridTextColumn Header="Time (UTC)" Binding="{Binding TimeText}" Width="130"/>
                 <DataGridTextColumn Header="Host" Binding="{Binding Host}" Width="80"/>
                 <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="100"/>
+                <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="140"/>
                 <DataGridTextColumn Header="#" Binding="{Binding Count}" Width="40"/>
                 <DataGridTextColumn Header="Finding" Binding="{Binding Text}" Width="*"/>
             </DataGrid.Columns>

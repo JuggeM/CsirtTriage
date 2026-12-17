@@ -132,6 +132,33 @@
                 </Border>
             </StackPanel>
 
+            <!-- Scripts found, per host and type -->
+            <StackPanel Margin="0,0,0,16">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasScripts}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Text="Scripts by type (a script with two types counts under both)" Style="{StaticResource FieldLabel}"/>
+                <DataGrid ItemsSource="{Binding Scripts}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource BorderBrush}" BorderBrush="{StaticResource BorderBrush}"
+                          Background="White" RowBackground="White" RowHeaderWidth="0" MaxHeight="220"
+                          CanUserSortColumns="True" SelectionMode="Single">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Host" Binding="{Binding Host}" Width="110" MinWidth="80"/>
+                        <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="160"/>
+                        <DataGridTextColumn Header="Files" Binding="{Binding Files}" Width="50"/>
+                        <DataGridTextColumn Header="Worst" Binding="{Binding Worst}" Width="90"/>
+                        <DataGridTextColumn Header="Files (worst first)" Binding="{Binding ExamplesText}" Width="*" MinWidth="200"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </StackPanel>
+
             <!-- Bottom line -->
             <DockPanel Margin="0,0,0,4">
                 <Button DockPanel.Dock="Right" Content="Redraft from findings" Style="{StaticResource StandardButton}"

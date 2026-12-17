@@ -153,6 +153,8 @@ namespace CsirtTriage.Core.Reporting
         /// <summary>Indicators extracted from findings on more than one host.</summary>
         public List<ReportIoc> SharedIocs { get; init; } = new();
         public List<string> AutoGaps { get; init; } = new();
+        /// <summary>Script files found, per host and type.</summary>
+        public List<ScriptSummary.Row> Scripts { get; init; } = new();
         /// <summary>Hosts without SRUM output, where data sent out could not be measured.</summary>
         public List<string> NoSrumHosts { get; init; } = new();
     }
@@ -196,6 +198,9 @@ namespace CsirtTriage.Core.Reporting
 
         public static readonly string[] SeverityLevels = { "Critical", "High", "Medium", "Low" };
         public static readonly string[] StatusLevels = { "Active", "Contained", "Eradicated", "Recovering", "Closed" };
+
+        /// <summary>"update.ps1, cleanup.bat (+2 more)" for the scripts table.</summary>
+        public static string ScriptExamples(ScriptSummary.Row r) => r.ExamplesText;
 
         // ── Build ────────────────────────────────────────────────────────
         public static CaseReportData Build(string processedRoot, string caseName, string analyst)
@@ -365,6 +370,7 @@ namespace CsirtTriage.Core.Reporting
                 SharedIocs = sharedIocs,
                 AutoGaps = gaps,
                 NoSrumHosts = noSrum,
+                Scripts = ScriptSummary.Build(hosts),
             };
         }
 
@@ -822,6 +828,16 @@ namespace CsirtTriage.Core.Reporting
                 sb.Append("</tbody></table>");
             }
 
+            // Scripts by type, per host
+            if (data.Scripts.Count > 0)
+            {
+                sb.Append($"<h2>Scripts by type <span class=\"count\">{data.Scripts.Select(r => r.Host).Distinct().Count()} host(s)</span></h2>");
+                sb.Append("<table><thead><tr><th>Host</th><th>Type</th><th class=\"num\">Files</th><th>Worst</th><th>Files (worst first)</th></tr></thead><tbody>");
+                foreach (var r in data.Scripts)
+                    sb.Append($"<tr><td>{HostCell(r.Host)}</td><td class=\"nowrap\">{E(r.Type)}</td><td class=\"num\">{r.Files}</td>" +
+                              $"<td class=\"nowrap\">{E(r.Worst)}</td><td class=\"mono\">{E(ScriptExamples(r))}</td></tr>");
+                sb.Append("</tbody></table>");
+            }
 
             // Indicators
             if (data.CaseIocHits.Count > 0 || data.SharedIocs.Count > 0)

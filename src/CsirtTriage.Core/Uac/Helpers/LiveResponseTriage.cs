@@ -547,6 +547,10 @@ namespace CsirtTriage.Core.Uac
                     critical.Add($"decoded content: {whole}");
 
                 var mtime = fi.LastWriteTimeUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+                // What the script is for; UacFindings turns "[type: …]" into the Type column
+                var type = ScriptClassifier.Label(ScriptClassifier.Classify(text, ScriptDecoder.Decode(text))
+                                                  .Where(t => t != ScriptClassifier.Webshell).DefaultIfEmpty(ScriptClassifier.Unclassified));
+                shown = $"{shown} [type: {type}]";
                 if (critical.Count > 0)
                     results.Add(("Malicious script file",
                         $"[LIVE] [HIGH] Script {shown} (modified {mtime} UTC): {string.Join(" | ", critical.Take(3))}" +

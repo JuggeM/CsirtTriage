@@ -176,6 +176,13 @@ $r = Row WS01 SCRIPT 'help\.aspx'
 Check ($r.Count -gt 0 -and $r[0].Severity -eq 'CRITICAL' -and $r[0].Text -match 'Webshell') 'web page with webshell code in inetpub\wwwroot'
 $r = Row WS01 SCRIPT 'cleanup\.bat'
 Check ($r.Count -gt 0 -and $r[0].Severity -eq 'SUSPICIOUS') 'harmless script in Temp listed as SUSPICIOUS only'
+Write-Host 'Script types'
+foreach ($t in @(@('update\.ps1', 'Persistence, Downloader'), @('help\.aspx', 'Webshell'), @('cleanup\.bat', 'Unclassified'))) {
+    $r = Row WS01 SCRIPT $t[0]
+    Check ($r.Count -gt 0 -and $r[0].Category -eq $t[1]) "script type of $($t[0]): $($t[1]) (got '$($r.Category)')"
+}
+$scripts = [regex]::Match($summary, '(?s)SCRIPTS BY TYPE.*?\n\s*\n').Value
+Check ($scripts -match 'WS01 \(KAPE\)' -and $scripts -match 'Webshell\s+1 file\(s\)\s+CRITICAL\s+inetpub.wwwroot.help\.aspx' -and $scripts -match 'Persistence\s+1 file' -and $scripts -match 'Unclassified\s+1 file\(s\)\s+SUSPICIOUS') 'case summary: scripts by type for WS01'
 $disc = Get-Content (Join-Path $processed 'iocs_discovered.txt') -Raw -Encoding UTF8
 Check ($disc -match 'dl\.badcdn\.example') 'domain only seen decoded goes to iocs_discovered.txt'
 

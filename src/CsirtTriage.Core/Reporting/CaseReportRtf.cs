@@ -153,6 +153,16 @@ namespace CsirtTriage.Core.Reporting
                 Table(sb, new[] { 1200, 1900, 1500, 4038, 1000 }, rows.ToArray(), header: true);
             }
 
+            // Scripts by type, per host
+            if (data.Scripts.Count > 0)
+            {
+                H2(sb, "Scripts by type");
+                var rows = new List<string[]> { new[] { "Host", "Type", "Files", "Worst", "Files (worst first)" } };
+                foreach (var r in data.Scripts)
+                    rows.Add(new[] { $@"\f1 {E(r.Host)}", E(r.Type), r.Files.ToString(), E(r.Worst), $@"\f1 {E(CaseReport.ScriptExamples(r))}" });
+                Table(sb, new[] { 1500, 2000, 700, 1100, 4338 }, rows.ToArray(), header: true);
+            }
+
 
             // Indicators
             if (data.CaseIocHits.Count > 0 || data.SharedIocs.Count > 0)

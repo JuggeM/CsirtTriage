@@ -193,6 +193,19 @@ namespace CsirtTriage.Core.Reporting
                 body.Append(t);
             }
 
+            // Scripts by type, per host
+            if (data.Scripts.Count > 0)
+            {
+                body.Append(H1("Scripts by type"));
+                var widths = new[] { 1500, 2000, 700, 1100, 4338 };
+                var t = NewTable(widths);
+                t.Append(HeaderRow(widths, "Host", "Type", "Files", "Worst", "Files (worst first)"));
+                foreach (var r in data.Scripts)
+                    t.Append(Row(widths, new[] { M(r.Host) }, new[] { S(r.Type) }, new[] { S(r.Files.ToString()) },
+                        new[] { S(r.Worst) }, new[] { M(CaseReport.ScriptExamples(r)) }));
+                body.Append(t);
+            }
+
 
             // Indicators
             if (data.CaseIocHits.Count > 0 || data.SharedIocs.Count > 0)
