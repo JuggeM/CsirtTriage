@@ -25,6 +25,7 @@ namespace CsirtTriage.Core.Reporting
         public const string FileName = "CaseTracker.xlsx";
         public const string HostsSheet = "Hosts";
         public const string M365Sheet = "M365";
+        public const string ScriptsSheet = "Scripts";
 
         public static readonly string[] Columns =
         {
@@ -40,11 +41,20 @@ namespace CsirtTriage.Core.Reporting
         };
         private static readonly double[] M365Widths = { 19, 22, 16, 26, 15, 26, 70, 30, 18, 80, 14, 18 };
 
+        /// <summary>One row per script file found (any severity); date/time is the file's modified time.</summary>
+        public static readonly string[] ScriptColumns =
+        {
+            "date/time", "DataSource", "hostsystem", "host IP Address", "File", "Script type", "Severity", "Eventdescription",
+            "Mitre Framework", "Notes", "Analyst", "ReportHeading",
+        };
+        private static readonly double[] ScriptWidths = { 19, 22, 14, 16, 50, 28, 12, 70, 18, 40, 14, 18 };
+
         public sealed record Row(DateTime? Time, string[] Values);
 
         /// <summary>The rows for both sheets.</summary>
-        public sealed record Tracker(List<Row> Hosts, List<Row> M365)
+        public sealed record Tracker(List<Row> Hosts, List<Row> M365, List<Row>? Scripts = null)
         {
+            public List<Row> ScriptRows => Scripts ?? new();
             public int Count => Hosts.Count + M365.Count;
         }
 
@@ -101,8 +111,26 @@ namespace CsirtTriage.Core.Reporting
             var list = findings.ToList();
             return new Tracker(
                 HostRows(data, list.Where(f => !IsM365(f))),
-                M365Rows(data, list.Where(IsM365)));
+                M365Rows(data, list.Where(IsM365)),
+                ScriptRows(data));
         }
+
+        private static List<Row> ScriptRows(CaseReportData data) =>
+            data.ScriptFiles.Select(f => new Row(f.TimeUtc, new[]
+            {
+                "",                                    // date/time (written as a date cell)
+                $"{f.Kind}: {f.Source}",
+                f.Host,
+                string.Join(", ", f.HostIps),
+                f.Path,
+                f.TypeText,
+                f.Severity,
+                f.Text,
+                "",                                    // Mitre Framework: analyst
+                $"Time UTC (file modified) · Collection: {f.Collection}",
+                data.Analyst,
+                "",                                    // ReportHeading: analyst
+            })).ToList();
 
         private static bool IsM365(ReportFinding f) => f.Kind.Equals("M365", StringComparison.OrdinalIgnoreCase);
 
@@ -164,6 +192,7 @@ namespace CsirtTriage.Core.Reporting
                     $"Likelihood: {LikelihoodScale.Label(f.Likelihood)}" + (f.IsAnalystAssessed ? " (set by analyst)" : ""),
                     "Time UTC",
                 };
+                if (f.ScriptType.Length > 0) notes.Insert(1, $"Script type: {f.ScriptType}");
                 if (detail.Length > 0) notes.Add(detail);
                 if (!string.IsNullOrWhiteSpace(f.Note)) notes.Add("Analyst note: " + f.Note.Trim());
                 notes.Add($"Collection: {f.Collection}");
@@ -266,6 +295,7 @@ namespace CsirtTriage.Core.Reporting
             var sheets = new List<(string Name, string[] Columns, double[] Widths, List<Row> Rows)>
                 { (HostsSheet, Columns, Widths, tracker.Hosts) };
             if (tracker.M365.Count > 0) sheets.Add((M365Sheet, M365Columns, M365Widths, tracker.M365));
+            if (tracker.ScriptRows.Count > 0) sheets.Add((ScriptsSheet, ScriptColumns, ScriptWidths, tracker.ScriptRows));
 
             using var doc = SpreadsheetDocument.Create(path, SpreadsheetDocumentType.Workbook);
             var wb = doc.AddWorkbookPart();

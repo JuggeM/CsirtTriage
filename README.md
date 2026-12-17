@@ -43,7 +43,7 @@ CaseFolder\
     ├── CaseFindings.csv        every collection's findings in one file (Timeline Explorer)
     ├── CaseReport.html/.json   case report and your edits to it
     ├── LateralMovement.svg     drawing of lateral movement, one colour per link type (open in a browser, hover a line)
-    ├── CaseTracker.xlsx        critical and high findings as case tracker rows: sheet Hosts (UAC and KAPE), sheet M365
+    ├── CaseTracker.xlsx        critical and high findings as case tracker rows: sheet Hosts (UAC and KAPE), sheet M365; sheet Scripts (every script file, with its type)
     ├── iocs_discovered.txt     indicators found in findings that are not in iocs.txt yet
     ├── _previous\              earlier results of re-analysed collections
     └── <collection>\
@@ -190,6 +190,7 @@ Every script file found (Windows: **SCRIPT**; Linux: *Script …* findings from 
 
 - The **Findings** grid has a **Type** column (the finding's category; for scripts, the script type). The search box also searches it.
 - **Scripts by type** per host (type, number of files, worst severity, the files) is in `CaseSummary.txt`, the case report in the app, and the HTML, Word and RTF exports. A script with two types counts under both.
+- `CaseTracker.xlsx` has a **Scripts** sheet: one row per script file (any severity) with host, host IP, file, script type, severity and the finding; date/time is the file's modified time. On the **Hosts** sheet, a script finding's Notes start with `Script type: …`, so the Hosts columns keep the tracker's order.
 
 ### Brute force time window
 

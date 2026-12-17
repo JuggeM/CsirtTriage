@@ -110,7 +110,17 @@ $book = (New-Object IO.StreamReader ($xlsx.GetEntry('xl/workbook.xml').Open())).
 Check ($book -match 'name="Hosts"' -and $book -match 'name="M365"') 'CaseTracker.xlsx has a Hosts and an M365 sheet'
 $hostRows = @(SheetRows 'xl/worksheets/sheet1.xml' | Select-Object -Skip 1)
 $m365Rows = @(SheetRows 'xl/worksheets/sheet2.xml' | Select-Object -Skip 1)
+$scriptHeader = @(SheetRows 'xl/worksheets/sheet3.xml' | Select-Object -First 1)
+$scriptRows = @(SheetRows 'xl/worksheets/sheet3.xml' | Select-Object -Skip 1)
 $xlsx.Dispose()
+Check ($book -match 'name="Scripts"' -and ($scriptHeader[0] -join '|') -match '\|File\|Script type\|Severity\|') 'CaseTracker.xlsx has a Scripts sheet (File, Script type, Severity)'
+foreach ($e in @(@('WS01', 'update\.ps1$', 'Persistence, Downloader', 'HIGH'), @('WS01', 'help\.aspx$', 'Webshell', 'CRITICAL'),
+                 @('WS01', 'cleanup\.bat$', 'Unclassified', 'SUSPICIOUS'), @('web01', '^/tmp/\.update\.sh$', 'Reverse shell', 'HIGH'),
+                 @('web01', '^/tmp/run\.py$', 'Downloader', 'HIGH'))) {
+    $hit = @($scriptRows | Where-Object { $_[2] -eq $e[0] -and $_[4] -match $e[1] -and $_[5] -eq $e[2] -and $_[6] -eq $e[3] })
+    Check ($hit.Count -eq 1) "Scripts sheet: $($e[0]) $($e[1]) = $($e[2]) ($($e[3]))"
+}
+Check (@($hostRows | Where-Object { $_[2] -eq 'WS01' -and $_[4] -match 'help\.aspx' -and $_[12] -match 'Script type: Webshell' }).Count -eq 1) 'Hosts sheet: script rows carry the script type in Notes'
 Check (@($hostRows | Where-Object { $_[2] -eq 'web01' -and $_[1] -like 'UAC: *' }).Count -gt 0) 'Hosts sheet: Linux rows labelled UAC'
 Check (@($hostRows | Where-Object { $_[2] -eq 'WS01' -and $_[1] -like 'KAPE: *' }).Count -gt 0) 'Hosts sheet: Windows rows labelled KAPE'
 Check (@($hostRows | Where-Object { $_[2] -eq 'web01' -and $_[1] -like 'KAPE: *' }).Count -eq 0) 'Hosts sheet: no Linux row labelled KAPE'

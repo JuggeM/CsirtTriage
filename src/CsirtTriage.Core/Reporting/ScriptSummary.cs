@@ -16,7 +16,16 @@ public static class ScriptSummary
         public string ExamplesText => string.Join(", ", Examples) + (Files > Examples.Count ? $" (+{Files - Examples.Count} more)" : "");
     }
 
+    /// <summary>One script file: its path, types (most serious first) and the worst finding about it.</summary>
+    public sealed record File(string Host, string Kind, string Collection, IReadOnlyList<string> HostIps, string Path,
+                              IReadOnlyList<string> Types, string Severity, int Rank, DateTime? TimeUtc, string Source, string Text)
+    {
+        public string TypeText => ScriptClassifier.Label(Types);
+    }
+
     private const int MaxExamples = 4;
+    // UAC: "(modified 2026-11-01 09:20:00 UTC)"
+    private static readonly Regex ModifiedRx = new(@"\(modified (?<t>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) UTC\)", RegexOptions.Compiled);
 
     // KAPE: "Script update.ps1 in ProgramData\Updater: …", "Web page help.aspx in …"; UAC: "Script /tmp/run.py [type: …]"
     private static readonly Regex NameRx = new(@"^(?:Script|Web page) (?<n>\S+)", RegexOptions.Compiled);
@@ -25,27 +34,44 @@ public static class ScriptSummary
         f.Category.Length > 0 && ScriptClassifier.Parse(f.Category).Count > 0
         && (f.Source.Equals("SCRIPT", StringComparison.OrdinalIgnoreCase) || NameRx.IsMatch(f.Text) || NameRx.IsMatch(f.Detail));
 
-    public static List<Row> Build(IEnumerable<CaseSummary.HostData> hosts)
+    /// <summary>Every script file found, one entry per host and path, worst first.</summary>
+    public static List<File> Files(IEnumerable<CaseSummary.HostData> hosts)
+    {
+        var files = new List<File>();
+        foreach (var h in hosts)
+            foreach (var g in h.Findings.Where(IsScript).GroupBy(FileName, StringComparer.OrdinalIgnoreCase))
+            {
+                var best = g.OrderBy(f => f.Rank).ThenBy(f => f.TimeUtc ?? DateTime.MaxValue).First();
+                var types = g.SelectMany(f => ScriptClassifier.Parse(f.Category)).Distinct(StringComparer.OrdinalIgnoreCase)
+                             .OrderBy(ScriptClassifier.Rank).ToList();
+                if (types.Count > 1) types.Remove(ScriptClassifier.Unclassified);
+                var time = best.TimeUtc ?? (ModifiedRx.Match(best.Text + " " + best.Detail) is { Success: true } m
+                    ? CaseSummary.ParseTime(m.Groups["t"].Value) : null);
+                files.Add(new File(h.Hostname, h.Kind, h.Collection, h.Ips, g.Key, types, best.Severity, best.Rank, time, best.Source, best.Text));
+            }
+        return files.OrderBy(f => f.Rank).ThenBy(f => f.Host, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public static List<Row> Build(IEnumerable<CaseSummary.HostData> hosts) => Build(Files(hosts));
+
+    /// <summary>Per host and type: number of files, worst severity, the files (worst first).</summary>
+    public static List<Row> Build(IReadOnlyList<File> files)
     {
         var rows = new List<Row>();
-        foreach (var h in hosts)
-        {
-            var scripts = h.Findings.Where(IsScript)
-                .Select(f => (Name: FileName(f), f.Rank, f.Severity, Types: ScriptClassifier.Parse(f.Category)))
-                .GroupBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(g => (Name: g.Key, Best: g.OrderBy(s => s.Rank).First(), Types: g.SelectMany(s => s.Types).Distinct(StringComparer.OrdinalIgnoreCase).ToList()))
-                .ToList();
-            foreach (var t in scripts.SelectMany(s => s.Types.Select(type => (Type: type, s.Name, s.Best)))
-                                     .GroupBy(x => x.Type, StringComparer.OrdinalIgnoreCase)
-                                     .OrderBy(g => ScriptClassifier.Rank(g.Key)))
+        foreach (var h in files.GroupBy(f => f.Host, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+            foreach (var t in h.SelectMany(f => f.Types.Select(type => (Type: type, File: f)))
+                               .GroupBy(x => x.Type, StringComparer.OrdinalIgnoreCase)
+                               .OrderBy(g => ScriptClassifier.Rank(g.Key)))
             {
-                var worst = t.OrderBy(x => x.Best.Rank).First().Best.Severity;
-                rows.Add(new Row(h.Hostname, h.Kind, t.Key, t.Count(), worst,
-                    t.OrderBy(x => x.Best.Rank).Select(x => x.Name).Take(MaxExamples).ToList()));
+                var ordered = t.OrderBy(x => x.File.Rank).ToList();
+                rows.Add(new Row(h.Key, ordered[0].File.Kind, t.Key, ordered.Count, ordered[0].File.Severity,
+                    ordered.Select(x => x.File.Path).Take(MaxExamples).ToList()));
             }
-        }
         return rows;
     }
+
+    /// <summary>The script type of a finding ("" when it is not about a script file).</summary>
+    public static string TypeOf(CaseSummary.CaseFinding f) => IsScript(f) ? ScriptClassifier.Label(ScriptClassifier.Parse(f.Category)) : "";
 
     /// <summary>The file path from the finding (Artifact for KAPE, the text for UAC).</summary>
     private static string FileName(CaseSummary.CaseFinding f)

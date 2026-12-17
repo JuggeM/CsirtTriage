@@ -77,6 +77,8 @@ namespace CsirtTriage.Core.Reporting
         public string Text { get; init; } = "";
         /// <summary>Parsers that reported this same event.</summary>
         public IReadOnlyList<string> Sources { get; init; } = Array.Empty<string>();
+        /// <summary>For a finding about a script file: its type ("Persistence, Downloader"); otherwise "".</summary>
+        public string ScriptType { get; init; } = "";
         /// <summary>Other parsers on the same host that saw an indicator from this finding.</summary>
         public IReadOnlyList<string> CorroboratedBy { get; init; } = Array.Empty<string>();
         public IReadOnlyList<string> SharedIndicators { get; init; } = Array.Empty<string>();
@@ -155,6 +157,8 @@ namespace CsirtTriage.Core.Reporting
         public List<string> AutoGaps { get; init; } = new();
         /// <summary>Script files found, per host and type.</summary>
         public List<ScriptSummary.Row> Scripts { get; init; } = new();
+        /// <summary>Every script file found, one per host and path (CaseTracker's Scripts sheet).</summary>
+        public List<ScriptSummary.File> ScriptFiles { get; init; } = new();
         /// <summary>Hosts without SRUM output, where data sent out could not be measured.</summary>
         public List<string> NoSrumHosts { get; init; } = new();
     }
@@ -210,6 +214,7 @@ namespace CsirtTriage.Core.Reporting
             var iocHosts = CaseSummary.IocsAcrossHosts(hosts);
             var lateral = CaseSummary.FindLateral(hosts);
             bool searched = hosts.Any(h => h.IocSearched);
+            var scriptFiles = ScriptSummary.Files(hosts);
 
             var findings = new List<ReportFinding>();
             var reportHosts = new List<ReportHost>();
@@ -278,6 +283,7 @@ namespace CsirtTriage.Core.Reporting
                         TimeUtc = best.TimeUtc,
                         Text = text,
                         Sources = sources,
+                        ScriptType = g.Select(ScriptSummary.TypeOf).FirstOrDefault(t => t.Length > 0) ?? "",
                         CorroboratedBy = corroborating,
                         SharedIndicators = shared,
                         CaseIocMatches = iocMatches,
@@ -370,7 +376,8 @@ namespace CsirtTriage.Core.Reporting
                 SharedIocs = sharedIocs,
                 AutoGaps = gaps,
                 NoSrumHosts = noSrum,
-                Scripts = ScriptSummary.Build(hosts),
+                Scripts = ScriptSummary.Build(scriptFiles),
+                ScriptFiles = scriptFiles,
             };
         }
 
