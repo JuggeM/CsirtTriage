@@ -165,6 +165,7 @@ All IPs and domains are from documentation ranges; nothing points at real system
 - [ ] Source **SCRIPT**, WS01: ``ProgramData\Updater\update.ps1`` (HIGH, ``[char] codes → -f format`` decoded to ``schtasks /create``), ``inetpub\wwwroot\help.aspx`` (CRITICAL, webshell code), ``cleanup.bat`` in Temp (SUSPICIOUS only).
 - [ ] web01: ``Script /tmp/.update.sh``: base64-encoded reverse shell to 203.0.113.45:4445; ``Script /tmp/run.py``: rot13, curl from dl.badcdn.example piped to sh; bash history of ``ops``: python zlib one-liner decoded.
 - [ ] Findings grid: **Type** column. Source SCRIPT on WS01: ``help.aspx`` Webshell, ``update.ps1`` Persistence, Downloader, ``cleanup.bat`` Unclassified. web01: ``/tmp/.update.sh`` Reverse shell, ``/tmp/run.py`` Downloader. Search ``Reverse shell`` finds the web01 row.
+- [ ] Source EVTX on WS01, Type column: the Sysmon 1 ``cmd.exe /c powershell -nop -w hidden -enc …`` started by sqlservr.exe is **Credential theft** (decoded ``reg save hklm\sam``); ``PowerShell script block: … (zzsys.ps1) [2 parts]`` is **Reverse shell**; the ``python.exe -c`` zlib one-liner is **Reverse shell**. They are also in Scripts by type and the tracker's Scripts sheet (DataSource ``KAPE: EVTX Sysmon 1`` / ``KAPE: EVTX 4104``).
 
 **Case summary (Level2\CaseSummary.txt)**
 - [ ] Lateral movement: WS01 → DC01, WS01 → FS01 (RDP/network logons) and web01 → db01 → app01 … (scp).

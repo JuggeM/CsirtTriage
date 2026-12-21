@@ -839,7 +839,7 @@ namespace CsirtTriage.Core.Reporting
             if (data.Scripts.Count > 0)
             {
                 sb.Append($"<h2>Scripts by type <span class=\"count\">{data.Scripts.Select(r => r.Host).Distinct().Count()} host(s)</span></h2>");
-                sb.Append("<table><thead><tr><th>Host</th><th>Type</th><th class=\"num\">Files</th><th>Worst</th><th>Files (worst first)</th></tr></thead><tbody>");
+                sb.Append("<table><thead><tr><th>Host</th><th>Type</th><th class=\"num\">Scripts</th><th>Worst</th><th>Scripts (worst first)</th></tr></thead><tbody>");
                 foreach (var r in data.Scripts)
                     sb.Append($"<tr><td>{HostCell(r.Host)}</td><td class=\"nowrap\">{E(r.Type)}</td><td class=\"num\">{r.Files}</td>" +
                               $"<td class=\"nowrap\">{E(r.Worst)}</td><td class=\"mono\">{E(ScriptExamples(r))}</td></tr>");

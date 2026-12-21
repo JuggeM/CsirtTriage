@@ -41,10 +41,10 @@ namespace CsirtTriage.Core.Reporting
         };
         private static readonly double[] M365Widths = { 19, 22, 16, 26, 15, 26, 70, 30, 18, 80, 14, 18 };
 
-        /// <summary>One row per script file found (any severity); date/time is the file's modified time.</summary>
+        /// <summary>One row per script found (files of any severity, and script blocks / command lines from EVTX); date/time is the file's modified time or the event time.</summary>
         public static readonly string[] ScriptColumns =
         {
-            "date/time", "DataSource", "hostsystem", "host IP Address", "File", "Script type", "Severity", "Eventdescription",
+            "date/time", "DataSource", "hostsystem", "host IP Address", "Script", "Script type", "Severity", "Eventdescription",
             "Mitre Framework", "Notes", "Analyst", "ReportHeading",
         };
         private static readonly double[] ScriptWidths = { 19, 22, 14, 16, 50, 28, 12, 70, 18, 40, 14, 18 };
@@ -127,7 +127,7 @@ namespace CsirtTriage.Core.Reporting
                 f.Severity,
                 f.Text,
                 "",                                    // Mitre Framework: analyst
-                $"Time UTC (file modified) · Collection: {f.Collection}",
+                $"{(f.Source.StartsWith("EVTX", StringComparison.OrdinalIgnoreCase) ? "Time UTC (event)" : "Time UTC (file modified)")} · Collection: {f.Collection}",
                 data.Analyst,
                 "",                                    // ReportHeading: analyst
             })).ToList();

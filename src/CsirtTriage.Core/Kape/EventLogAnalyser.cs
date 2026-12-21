@@ -44,6 +44,9 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
     };
 
     private readonly FindingAggregator _agg = new();
+    // 4104 script blocks PowerShell split over several events, joined in Complete
+    private readonly Dictionary<string, (Ev First, SortedDictionary<int, string> Parts, int Total, int Chars)> _blockParts = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxBlockChars = 1_000_000;
     private readonly List<(string User, string Caller, DateTime? Time)> _lockouts = new();
     private sealed class Failures
     {
@@ -619,12 +622,22 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
         var p = DetectionRules.FileNameOf(parent).ToLowerInvariant();
         var c = DetectionRules.FileNameOf(image).ToLowerInvariant();
         var lineage = ParentRule(p, c, cmd);
+        // A shell or script interpreter's command line is a script: say what it does
+        bool interp = cmd.Length > 0 && IsInterpreter(image);
+        bool strong = false;
+        var type = interp ? ScriptType(cmd, out strong) : "";
 
+        if (hits.Count == 0 && tool == null && interp && strong && lineage == null)
+        {
+            _agg.Add($"proc|{type}|{cmd}|{image}", TypeSeverity(type), e.Time, Source, type,
+                $"{type} script: {DetectionRules.FileNameOf(image)} by {user} ({via})", Trunc(cmd, 1000) + ScriptDecoder.Suffix(cmd), e.Artifact);
+            return;
+        }
         if (hits.Count == 0 && tool == null)
         {
             // A web server, Office or WMI starting a shell is worth a look without any other pattern
             if (lineage != null)
-                _agg.Add($"proc|{p}|{c}|{cmd}", lineage.Value.Sev, e.Time, Source, lineage.Value.Category,
+                _agg.Add($"proc|{p}|{c}|{cmd}", lineage.Value.Sev, e.Time, Source, interp ? type : lineage.Value.Category,
                     $"{lineage.Value.Category}: {p} started {c} (user {user}, {via})", Trunc(FirstNonEmpty(cmd, image), 1000) + ScriptDecoder.Suffix(cmd), e.Artifact);
             return;
         }
@@ -637,7 +650,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
             if (lineage.Value.Sev < sev) sev = lineage.Value.Sev;
             label += $" ({lineage.Value.Category.ToLowerInvariant()}: {p})";
         }
-        _agg.Add($"proc|{label}|{cmd}|{image}", sev, e.Time, Source, hits.Count > 0 ? hits[0].Label : tool!.Value.Reason,
+        _agg.Add($"proc|{label}|{cmd}|{image}", sev, e.Time, Source, interp ? type : hits.Count > 0 ? hits[0].Label : tool!.Value.Reason,
             $"{label}: {DetectionRules.FileNameOf(image)} by {user} ({via})", Trunc(FirstNonEmpty(cmd, image), 1000) + ScriptDecoder.Suffix(cmd), e.Artifact);
     }
 
@@ -725,14 +738,77 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
     private void ScriptBlock(Ev e, AnalysisContext ctx)
     {
         var text = e.D("ScriptBlockText");
-        var hits = ctx.Rules.MatchCommandLine(text);
-        if (hits.Count == 0) return;
-        var label = string.Join(", ", hits.Select(h => h.Label).Distinct());
-        var path = e.D("Path");
-        _agg.Add($"4104|{label}|{Trunc(text, 300)}", hits.Min(h => h.Severity), e.Time, Source, hits[0].Label,
-            $"PowerShell script block: {label}" + (path.Length > 0 ? $" ({DetectionRules.FileNameOf(path)})" : ""),
-            Trunc(text, 1000) + ScriptDecoder.Suffix(text), e.Artifact);
+        int.TryParse(e.D("MessageNumber"), out var no);
+        int.TryParse(e.D("MessageTotal"), out var total);
+        var id = e.D("ScriptBlockId");
+        if (total > 1 && id.Length > 0)
+        {
+            // Large scripts arrive in parts; analyse them once all parts are in (or in Complete)
+            if (!_blockParts.TryGetValue(id, out var b)) b = (e, new SortedDictionary<int, string>(), total, 0);
+            if (b.Chars < MaxBlockChars && !b.Parts.ContainsKey(no)) { b.Parts[no] = text; b.Chars += text.Length; }
+            _blockParts[id] = b;
+            if (b.Parts.Count >= total) { _blockParts.Remove(id); ScriptBlockText(b.First, string.Concat(b.Parts.Values), total, ctx); }
+            return;
+        }
+        ScriptBlockText(e, text, 1, ctx);
     }
+
+    private void FlushScriptBlocks(AnalysisContext ctx)
+    {
+        foreach (var (_, b) in _blockParts) ScriptBlockText(b.First, string.Concat(b.Parts.Values), b.Total, ctx);
+        _blockParts.Clear();
+    }
+
+    private void ScriptBlockText(Ev e, string text, int parts, AnalysisContext ctx)
+    {
+        if (text.Length == 0) return;
+        var hits = ctx.Rules.MatchCommandLine(text);
+        var type = ScriptType(text, out var strong);
+        var path = e.D("Path");
+        var name = path.Length > 0 ? DetectionRules.FileNameOf(path) : "";
+        var where = (name.Length > 0 ? $" ({name})" : "") + (parts > 1 ? $" [{parts} parts]" : "");
+        if (hits.Count > 0)
+        {
+            var label = string.Join(", ", hits.Select(h => h.Label).Distinct());
+            _agg.Add($"4104|{label}|{Trunc(text, 300)}", hits.Min(h => h.Severity), e.Time, Source, type,
+                $"PowerShell script block: {label}{where}",
+                (path.Length > 0 ? path + " | " : "") + Trunc(text, 1000) + ScriptDecoder.Suffix(text), e.Artifact);
+        }
+        else if (strong)
+            // No rule matched, but what the script does is clearly hostile
+            _agg.Add($"4104|{type}|{Trunc(text, 300)}", TypeSeverity(type), e.Time, Source, type,
+                $"PowerShell script block: {type}{where}",
+                (path.Length > 0 ? path + " | " : "") + Trunc(text, 1000) + ScriptDecoder.Suffix(text), e.Artifact);
+    }
+
+    /// <summary>Script types that are worth a finding without any rule hit (admin scripts download and schedule things too).</summary>
+    private static readonly HashSet<string> StrongTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ScriptClassifier.ReverseShell, ScriptClassifier.CredentialTheft, ScriptClassifier.Ransomware, ScriptClassifier.Miner,
+        ScriptClassifier.DefenseEvasion, ScriptClassifier.Exfiltration,
+        // not Lateral movement: Invoke-Command / New-PSSession are everyday admin (Exchange, SCCM)
+    };
+
+    /// <summary>The script type of a script block or command line ("Persistence, Downloader"); Webshell does not apply here.</summary>
+    private static string ScriptType(string text, out bool strong)
+    {
+        var types = ScriptClassifier.Classify(text, ScriptDecoder.Decode(text));
+        types.Remove(ScriptClassifier.Webshell);
+        if (types.Count == 0) types.Add(ScriptClassifier.Unclassified);
+        strong = types.Any(StrongTypes.Contains);
+        return ScriptClassifier.Label(types);
+    }
+
+    private static Severity TypeSeverity(string type) =>
+        ScriptClassifier.Parse(type).Any(t => t is ScriptClassifier.ReverseShell or ScriptClassifier.CredentialTheft or ScriptClassifier.Ransomware)
+            ? Severity.High : Severity.Medium;
+
+    /// <summary>Script interpreters: their command line is a script (powershell -enc …, cmd /c …, python -c …).</summary>
+    private static readonly Regex InterpreterRx = new(
+        @"^(?:cmd|powershell|pwsh|powershell_ise|wscript|cscript|mshta|python\d*(?:\.\d+)?w?|py|pythonw|bash|wsl|sh|node|perl|ruby|php)\.exe$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    internal static bool IsInterpreter(string image) => InterpreterRx.IsMatch(DetectionRules.FileNameOf(image));
 
     private static readonly Regex HostAppRx = new(@"HostApplication=(.+?)(?:\\r|\\n|\\t|\r|\n|\t|""|$)", RegexOptions.Compiled);
 
@@ -744,7 +820,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
         var hits = ctx.Rules.MatchCommandLine(cmd);
         if (hits.Count == 0) return;
         var label = string.Join(", ", hits.Select(h => h.Label).Distinct());
-        _agg.Add($"psh|{label}|{cmd}", hits.Min(h => h.Severity), e.Time, Source, hits[0].Label,
+        _agg.Add($"psh|{label}|{cmd}", hits.Min(h => h.Severity), e.Time, Source, ScriptType(cmd, out _),
             $"PowerShell started: {label}", Trunc(cmd, 1000) + ScriptDecoder.Suffix(cmd), e.Artifact);
     }
 
@@ -959,6 +1035,7 @@ public sealed class EventLogAnalyser : IArtifactAnalyser
     public void Complete(AnalysisContext ctx)
     {
         FlushGroupAdds();
+        FlushScriptBlocks(ctx);
         LearnOwnIps(ctx);
         RdpFromSelf(ctx);
         int threshold = Math.Max(1, ctx.Config.BruteForceThreshold);

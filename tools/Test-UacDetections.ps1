@@ -110,7 +110,7 @@ Check (-not (Findings $web | Where-Object { ($_.Text + ' ' + $_.Detail) -match '
 Check (@(Findings $web | Where-Object { $_.Text -match 'Script /tmp/\.update\.sh' -and $_.Category -eq 'Reverse shell' }).Count -eq 1) "script type of /tmp/.update.sh: Reverse shell"
 Check (@(Findings $web | Where-Object { $_.Text -match 'Script /tmp/run\.py' -and $_.Category -eq 'Downloader' }).Count -eq 1) "script type of /tmp/run.py: Downloader"
 $caseSum = Get-Content (Join-Path $level2 'CaseSummary.txt') -Raw -Encoding UTF8
-Check ($caseSum -match '(?s)SCRIPTS BY TYPE.*web01 \(UAC\).*Reverse shell\s+1 file\(s\)\s+HIGH\s+/tmp/\.update\.sh.*Downloader\s+1 file\(s\)\s+HIGH\s+/tmp/run\.py') 'case summary: scripts by type for web01'
+Check ($caseSum -match '(?s)SCRIPTS BY TYPE.*web01 \(UAC\).*Reverse shell\s+1 script\(s\)\s+HIGH\s+/tmp/\.update\.sh.*Downloader\s+1 script\(s\)\s+HIGH\s+/tmp/run\.py') 'case summary: scripts by type for web01'
 $disc = Get-Content (Join-Path $level2 'iocs_discovered.txt') -Raw -Encoding UTF8
 Check ($disc -match 'http://dl\.badcdn\.example/k\.sh') 'URL only seen after rot13 goes to iocs_discovered.txt'
 

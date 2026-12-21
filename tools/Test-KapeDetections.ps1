@@ -181,8 +181,16 @@ foreach ($t in @(@('update\.ps1', 'Persistence, Downloader'), @('help\.aspx', 'W
     $r = Row WS01 SCRIPT $t[0]
     Check ($r.Count -gt 0 -and $r[0].Category -eq $t[1]) "script type of $($t[0]): $($t[1]) (got '$($r.Category)')"
 }
+Write-Host 'Script types from EVTX'
+$r = Row WS01 EVTX 'cmd\.exe by CORP\\svc_sql \(Sysmon 1\)'
+Check ($r.Count -eq 1 -and $r[0].Category -eq 'Credential theft' -and $r[0].Text -match 'web server started a shell: sqlservr\.exe') "Sysmon 1: sqlservr.exe -> cmd /c powershell -enc (reg save hklm\sam) = Credential theft (got '$($r.Category)')"
+$r = Row WS01 EVTX '^PowerShell script block: .*\(zzsys\.ps1\) \[2 parts\]'
+Check ($r.Count -eq 1 -and $r[0].Category -eq 'Reverse shell') "4104 in two parts joined: zzsys.ps1 = Reverse shell (got '$($r.Category)')"
+$r = @($findings | Where-Object { $_.Host -eq 'WS01' -and $_.Source -eq 'EVTX' -and $_.Detail -match '^python\.exe -c' })
+Check ($r.Count -eq 1 -and $r[0].Category -eq 'Reverse shell') "4688: python -c exec(zlib(b64)) = Reverse shell (got '$($r.Category)')"
 $scripts = [regex]::Match($summary, '(?s)SCRIPTS BY TYPE.*?\n\s*\n').Value
-Check ($scripts -match 'WS01 \(KAPE\)' -and $scripts -match 'Webshell\s+1 file\(s\)\s+CRITICAL\s+inetpub.wwwroot.help\.aspx' -and $scripts -match 'Persistence\s+1 file' -and $scripts -match 'Unclassified\s+1 file\(s\)\s+SUSPICIOUS') 'case summary: scripts by type for WS01'
+Check ($scripts -match 'WS01 \(KAPE\)' -and $scripts -match 'Webshell\s+1 script\(s\)\s+CRITICAL\s+inetpub.wwwroot.help\.aspx' -and $scripts -match 'Persistence\s+1 script' -and $scripts -match 'Unclassified\s+1 script\(s\)\s+SUSPICIOUS') 'case summary: scripts by type for WS01'
+Check ($scripts -match 'Credential theft\s+1 script\(s\)\s+CRITICAL\s+"C:\\WINDOWS\\system32\\cmd\.exe" /c powershell' -and $scripts -match 'Reverse shell\s+2 script\(s\).*zzsys\.ps1') 'case summary: EVTX command lines and script blocks under their types'
 $disc = Get-Content (Join-Path $processed 'iocs_discovered.txt') -Raw -Encoding UTF8
 Check ($disc -match 'dl\.badcdn\.example') 'domain only seen decoded goes to iocs_discovered.txt'
 

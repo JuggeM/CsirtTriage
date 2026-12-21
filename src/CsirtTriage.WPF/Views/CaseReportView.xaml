@@ -152,9 +152,9 @@
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Host" Binding="{Binding Host}" Width="110" MinWidth="80"/>
                         <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="160"/>
-                        <DataGridTextColumn Header="Files" Binding="{Binding Files}" Width="50"/>
+                        <DataGridTextColumn Header="Scripts" Binding="{Binding Files}" Width="50"/>
                         <DataGridTextColumn Header="Worst" Binding="{Binding Worst}" Width="90"/>
-                        <DataGridTextColumn Header="Files (worst first)" Binding="{Binding ExamplesText}" Width="*" MinWidth="200"/>
+                        <DataGridTextColumn Header="Scripts (worst first)" Binding="{Binding ExamplesText}" Width="*" MinWidth="200"/>
                     </DataGrid.Columns>
                 </DataGrid>
             </StackPanel>

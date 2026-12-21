@@ -113,13 +113,15 @@ $m365Rows = @(SheetRows 'xl/worksheets/sheet2.xml' | Select-Object -Skip 1)
 $scriptHeader = @(SheetRows 'xl/worksheets/sheet3.xml' | Select-Object -First 1)
 $scriptRows = @(SheetRows 'xl/worksheets/sheet3.xml' | Select-Object -Skip 1)
 $xlsx.Dispose()
-Check ($book -match 'name="Scripts"' -and ($scriptHeader[0] -join '|') -match '\|File\|Script type\|Severity\|') 'CaseTracker.xlsx has a Scripts sheet (File, Script type, Severity)'
+Check ($book -match 'name="Scripts"' -and ($scriptHeader[0] -join '|') -match '\|Script\|Script type\|Severity\|') 'CaseTracker.xlsx has a Scripts sheet (Script, Script type, Severity)'
 foreach ($e in @(@('WS01', 'update\.ps1$', 'Persistence, Downloader', 'HIGH'), @('WS01', 'help\.aspx$', 'Webshell', 'CRITICAL'),
                  @('WS01', 'cleanup\.bat$', 'Unclassified', 'SUSPICIOUS'), @('web01', '^/tmp/\.update\.sh$', 'Reverse shell', 'HIGH'),
                  @('web01', '^/tmp/run\.py$', 'Downloader', 'HIGH'))) {
     $hit = @($scriptRows | Where-Object { $_[2] -eq $e[0] -and $_[4] -match $e[1] -and $_[5] -eq $e[2] -and $_[6] -eq $e[3] })
     Check ($hit.Count -eq 1) "Scripts sheet: $($e[0]) $($e[1]) = $($e[2]) ($($e[3]))"
 }
+Check (@($scriptRows | Where-Object { $_[2] -eq 'WS01' -and $_[1] -eq 'KAPE: EVTX Sysmon 1' -and $_[4] -match '^"C:\\WINDOWS\\system32\\cmd\.exe" /c powershell -nop -w hidden -enc' -and $_[5] -eq 'Credential theft' }).Count -eq 1) 'Scripts sheet: Sysmon 1 command line from EVTX, Credential theft'
+Check (@($scriptRows | Where-Object { $_[2] -eq 'WS01' -and $_[1] -eq 'KAPE: EVTX 4104' -and $_[4] -eq 'zzsys.ps1' -and $_[5] -eq 'Reverse shell' -and $_[9] -match 'Time UTC \(event\)' }).Count -eq 1) 'Scripts sheet: 4104 script block from EVTX, Reverse shell'
 Check (@($hostRows | Where-Object { $_[2] -eq 'WS01' -and $_[4] -match 'help\.aspx' -and $_[12] -match 'Script type: Webshell' }).Count -eq 1) 'Hosts sheet: script rows carry the script type in Notes'
 Check (@($hostRows | Where-Object { $_[2] -eq 'web01' -and $_[1] -like 'UAC: *' }).Count -gt 0) 'Hosts sheet: Linux rows labelled UAC'
 Check (@($hostRows | Where-Object { $_[2] -eq 'WS01' -and $_[1] -like 'KAPE: *' }).Count -gt 0) 'Hosts sheet: Windows rows labelled KAPE'
